@@ -1,0 +1,160 @@
+const el=id=>document.getElementById(id);
+const state={owner:location.hash.slice(1)||sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],events:[],job:null,identityNames:[]};
+if(location.hash){sessionStorage.setItem('wu-owner',state.owner);history.replaceState(null,'',location.pathname);}
+const remember=()=>localStorage.setItem('wu-last',JSON.stringify({world:state.world,identity:state.identity,sid:state.sid}));
+const endpoint=(suffix='')=>'/api/worlds/'+state.world+suffix;
+async function api(url,data) {
+  const r=await fetch(url,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':state.owner??'',...(data===undefined?{}:{'content-type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data)});
+  const v=await r.json();if(!r.ok)throw new Error(v.message??'Request failed.');return v;
+}
+const pipe=fn=>async e=>{e?.preventDefault();try{await fn(e);}catch(error){message(error.message);}};
+function text(tag,value,cls){const x=document.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x;}
+function message(msg){if(el('settings-dialog').open){el('settings-status').textContent=msg;return;}if(state.world){el('job-status').textContent=msg;return;}el('setup-error').textContent=msg;}
+function option(value,label){const node=text('option',label);node.value=value;return node;}
+function button(label,fn,cls='quiet'){const b=text('button',label,cls);b.type='button';b.onclick=pipe(fn);return b;}
+function clear(node){node.replaceChildren();}
+function last(){try{return JSON.parse(localStorage.getItem('wu-last')??'null')??{};}catch{return {};}}
+function trace(records){
+  state.events=records;const parent=el('events');clear(parent);
+  for(const r of [...records].reverse()){
+    const n=text('div','', 'event');n.append(text('b',r.tool));
+    const label=r.input?.query??r.input?.id??r.input?.action??'';
+    n.append(text('div',label),text('small',r.error?'Did not complete':r.result?.results?`${r.result.results.length} records`:'Completed'));parent.append(n);
+  }
+  if(!records.length)parent.append(text('p','No records opened yet.'));
+}
+function bubble(value,kind='assistant'){
+  const box=text('article','', 'bubble '+kind);el('feed').append(box);
+  if(typeof value==='string')box.textContent=value;else if(value)box.append(value);
+  el('feed').scrollTop=el('feed').scrollHeight;return box;
+}
+function documentCard(d,summary=false){
+  const card=document.createElement('div');card.append(text('h3',d.title),text('small',d.source+' · '+d.date));
+  if(d.body){
+    const sections=d.body.split(/(\[[^\]\n]{1,180}\]\([a-z0-9_-]{1,72}\))/g);
+    const para=document.createElement('p');
+    for(const part of sections){const m=part.match(/^\[([^\]]+)\]\(([a-z0-9_-]+)\)$/);if(m)para.append(button(m[1],()=>invoke('open',{id:m[2]})));else para.append(document.createTextNode(part));}
+    card.append(para);
+  }
+  if(d.snippet)card.append(text('p',d.snippet));
+  if(summary)card.append(button('Open record ↗',()=>invoke('open',{id:d.id})));
+  return card;
+}
+function renderResult(tool,r) {
+  if(r.error){bubble(r.message);return;}
+  if(tool==='chat'){bubble(r.text);return;}
+  if(tool==='search'){
+    if(!r.results.length){bubble('No records found.');return;}
+    for(const item of r.results)bubble(documentCard(item,true));return;
+  }
+  if(tool==='open'&&r.id){bubble(documentCard(r));return;}
+  if(tool==='interact'){bubble(r.text||'No response.');for(const d of r.documents??[])bubble(documentCard(d,true));return;}
+}
+async function readHistory(redraw=false){
+  if(!state.sid)return;
+  const h=await api(endpoint('/history'),{sid:state.sid,identity:state.identity});
+  trace(h.events);
+  if(redraw){
+    clear(el('feed'));
+    const seen=[...h.chat.map(x=>({...x,kind:'chat'})),...h.events.map(x=>({...x,kind:'event'}))].sort((a,b)=>a.at.localeCompare(b.at));
+    if(!seen.length)bubble('Look up a record or ask your assistant where to begin.','empty');
+    for(const row of seen){
+      if(row.kind==='chat'){bubble(row.text,row.role);continue;}
+      if(row.result)renderResult(row.tool,row.result);
+    }
+  }
+}
+async function loadSessions(preferred){
+  const rows=await api(endpoint('/sessions?identity='+encodeURIComponent(state.identity)));clear(el('session'));
+  for(const row of rows)el('session').append(option(row.id,new Date(row.created).toLocaleString()));
+  if(!rows.length){state.sid=(await api(endpoint('/sessions'),{identity:state.identity})).sid;return loadSessions(state.sid);}
+  state.sid=rows.find(r=>r.id===preferred)?.id??rows[0].id;
+  el('session').value=state.sid;remember();await readHistory(true);
+}
+async function selectWorld(worldId,saved){
+  state.world=worldId;
+  const [world,identities]=await Promise.all([api(endpoint()),api(endpoint('/identities'))]);
+  state.identityNames=identities;el('world-title').textContent=world.title;
+  el('set-model').elements.model.value=world.model??'';
+  state.identity=identities.find(i=>i.id===saved?.identity)?.id??identities[0].id;
+  clear(el('identity'));for(const i of identities)el('identity').append(option(i.id,i.label));
+  el('identity').value=state.identity;
+  el('welcome').hidden=true;el('world-list').hidden=true;el('workspace').hidden=false;
+  await loadSessions(saved?.sid);
+}
+async function worlds(){
+  state.worlds=await api('/api/worlds');const list=el('world-list');clear(list);
+  if(!state.worlds.length)return;
+  list.append(text('h2','Your worlds'));
+  for(const w of state.worlds)list.append(button(w.title,()=>selectWorld(w.id,last().world===w.id?last():null)));
+  list.hidden=false;
+}
+async function makeWorld(data){
+  const w=await api('/api/worlds',data);await selectWorld(w.id);
+}
+let waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
+async function invoke(tool,input){
+  if(state.job||!state.sid)return;
+  el('feed').querySelector('.empty')?.remove();
+  if(tool==='chat')bubble(input,'user');
+  else if(tool==='search')bubble('Search · '+input.query,'user');
+  else if(tool==='interact')bubble(input.action,'user');
+  const {job}=await api(endpoint('/invoke'),{sid:state.sid,identity:state.identity,tool,input});
+  state.job=job;el('send').disabled=true;el('identity').disabled=true;el('session').disabled=true;el('new-session').disabled=true;el('switch-world').disabled=true;el('stop').hidden=false;
+  try{
+    let current;
+    do{
+      current=await api('/api/jobs/'+job);
+      el('job-status').textContent=current.phase==='approval'?'Waiting for your decision…':current.phase==='working'||current.phase==='thinking'?'Working…':'';
+      el('approval').hidden=!current.pending;
+      if(current.pending)el('approval-text').textContent=current.pending;
+      if(!current.result)await waitingDelay(260);
+    }while(!current.result);
+    renderResult(tool,current.result);
+    await readHistory();
+  }finally{
+    state.job=null;el('send').disabled=false;el('identity').disabled=false;el('session').disabled=false;el('new-session').disabled=false;el('switch-world').disabled=false;el('stop').hidden=true;el('approval').hidden=true;el('job-status').textContent='';
+  }
+}
+el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
+el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
+el('new-session').onclick=pipe(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid));
+el('switch-world').onclick=pipe(async()=>{el('workspace').hidden=true;el('welcome').hidden=false;state.world=null;await worlds();});
+el('identity').onchange=pipe(async e=>{state.identity=e.target.value;await loadSessions();});
+el('session').onchange=pipe(async e=>{state.sid=e.target.value;remember();await readHistory(true);});
+const tabButtons=[...document.querySelectorAll('[data-mode]')];
+for(const b of tabButtons)b.onclick=()=>setMode(b.dataset.mode);
+function setMode(mode){state.mode=mode;for(const b of tabButtons)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));el('input').placeholder={chat:'What would you like to investigate?',search:'Search records, a name, or a description…',interact:'I send a message to…'}[mode];el('send').textContent={chat:'Send ↑',search:'Search ↑',interact:'Act ↑'}[mode];}
+setMode('chat');
+el('composer').onsubmit=pipe(async()=>{const input=el('input');const v=input.value.trim();if(!v||state.job)return;input.value='';await invoke(state.mode,state.mode==='chat'?v:state.mode==='search'?{query:v}:{action:v});});
+el('input').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el('composer').requestSubmit();}};
+el('stop').onclick=pipe(()=>state.job&&api('/api/jobs/'+state.job+'/cancel',{}));
+for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{if(!state.job)return;await api('/api/jobs/'+state.job+'/approve',{allowed});el('approval').hidden=true;});
+async function refreshSettings(){
+  if(!state.world)return;
+  const roles=await api(endpoint('/roles'));el('roles-list').textContent='Available roles: '+roles.map(r=>r.id+' ('+r.label+')').join(', ');
+}
+el('settings').onclick=pipe(async()=>{if(!state.world){message('Open a world before changing its settings.');return;}el('settings-status').textContent='';el('credential').hidden=true;el('settings-dialog').showModal();await refreshSettings();});
+el('close-settings').onclick=()=>el('settings-dialog').close();
+el('doctor').onclick=pipe(async()=>{const r=await api('/api/runner');el('doctor-output').textContent=r.ready?'Codex is signed in with ChatGPT.':'Sign in using Codex before using the assistant.';el('runner-status').textContent=el('doctor-output').textContent;});
+const settingsForms={
+  'set-model':['model',d=>({model:d.model||null})],
+  'new-role':['roles',d=>d],
+  'new-identity':['identities',d=>({...d,roles:d.roles.split(',').map(x=>x.trim()).filter(Boolean)})],
+  'edit-roles':['identity-roles',d=>({...d,roles:d.roles.split(',').map(x=>x.trim()).filter(Boolean)})],
+  revoke:['revoke',d=>({identity:state.identity,credential:d.credential})],
+};
+for(const [form,[route,serialize]] of Object.entries(settingsForms))el(form).onsubmit=pipe(async e=>{
+  await api(endpoint('/'+route),serialize(Object.fromEntries(new FormData(e.currentTarget))));
+  if(form==='new-identity')await selectWorld(state.world,{identity:state.identity,sid:state.sid});
+  if(form==='revoke'){el('credential').hidden=true;el('credential').textContent='';}
+  await refreshSettings();
+  el('settings-status').textContent='Saved.';
+});
+el('issue').onclick=pipe(async()=>{
+  const r=await api(endpoint('/credential'),{identity:state.identity});
+  el('credential').textContent=JSON.stringify({url:location.origin+'/mcp/'+state.world,authorization:'Bearer '+r.token,credential_id:r.credential},null,2);el('credential').hidden=false;
+});
+await pipe(async()=>{
+  await worlds();const saved=last();if(state.worlds.some(w=>w.id===saved.world))await selectWorld(saved.world,saved);
+})();

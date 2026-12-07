@@ -1,0 +1,30 @@
+{
+  "name": "world-unwritten",
+  "version": "0.1.0",
+  "description": "A local world runtime for exploring with your AI assistant",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "world-unwritten": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "src",
+    "web",
+    "templates",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test",
+    "check": "npm test && npm pack --dry-run"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^3.25.76"
+  }
+}

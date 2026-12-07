@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111215"><title>World Unwritten</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" type="module"></script></head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">◈</span> World Unwritten</div><div class="top-right"><span class="pill" id="local-status">Local world</span><button type="button" id="settings" class="quiet">Settings</button></div></header>
+<main id="app">
+  <section id="welcome" class="welcome">
+    <div class="hero"><p class="eyebrow">LOCAL WORLD STUDIO</p><h1>Begin with<br>an unwritten world.</h1><p>Give your world a starting point. Then explore it with your assistant, one discovery at a time.</p><button id="sample" type="button" class="quiet">Try The Beacon Ledger ↗</button></div>
+    <form id="create-world" class="card setup"><h2>New world</h2><label>World name<input name="title" required maxlength="100" placeholder="The name of your world"></label><label>Starting point<textarea name="seed" required maxlength="50000" rows="5" placeholder="A small coastal city. A ferry has not returned…"></textarea></label><details><summary>Generation rules</summary><label>World policy<textarea name="policy" maxlength="25000" rows="3" placeholder="What may change? What stays private?"></textarea></label></details><button>Create world</button><p class="error" id="setup-error" role="alert"></p></form>
+  </section>
+  <section id="workspace" hidden class="workspace">
+    <aside class="side"><p class="eyebrow">CURRENT WORLD</p><h1 id="world-title"></h1><button id="switch-world" class="quiet" type="button">← Worlds</button><div class="side-field"><label>Playing as<select id="identity"></select></label><label>Session<select id="session"></select></label><button id="new-session" class="quiet" type="button">＋ New session</button></div><div id="runner-status"></div></aside>
+    <section class="center"><nav class="tabs" aria-label="Mode"><button data-mode="chat" type="button">Assistant</button><button data-mode="search" type="button">Search records</button><button data-mode="interact" type="button">Take action</button></nav>
+      <div id="feed" class="feed" aria-live="polite"></div>
+      <div id="approval" hidden class="approval"><div><b>Confirm this action</b><p id="approval-text"></p></div><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Confirm</button></div></div>
+      <form id="composer"><label class="sr" for="input">Message</label><textarea id="input" rows="2" maxlength="10000" required placeholder="What would you like to investigate?"></textarea><div class="composer-footer"><span id="job-status" role="status"></span><div class="row"><button id="stop" class="quiet" hidden type="button">Stop</button><button id="send" type="submit">Send ↑</button></div></div></form>
+    </section>
+    <aside class="ledger"><p class="eyebrow">EXPLORATION LOG</p><div id="events"></div></aside>
+  </section>
+  <section id="world-list" hidden class="world-list"></section>
+</main>
+<dialog id="settings-dialog">
+  <div class="dialog-heading"><div><p class="eyebrow">WORKSPACE</p><h2>Settings</h2></div><button id="close-settings" class="quiet" type="button" aria-label="Close settings">×</button></div>
+  <section><h3>Codex</h3><p id="doctor-output"></p><button id="doctor" class="quiet" type="button">Check Codex login</button><form id="set-model" class="settings-form"><label>Model override<input name="model" placeholder="Use your Codex default"></label><button>Save</button></form></section>
+  <section><h3>Identities and access</h3><form id="new-role" class="settings-form"><label>Role ID<input name="role" pattern="[a-z0-9][a-z0-9_-]*" required placeholder="archive"></label><label>Role label<input name="label" required placeholder="Archive staff"></label><button>Add role</button></form>
+  <form id="new-identity" class="settings-form"><label>Identity ID<input name="identity" pattern="[a-z0-9][a-z0-9_-]*" required placeholder="archivist"></label><label>Name<input name="label" required placeholder="Archivist"></label><label>Roles<input name="roles" placeholder="Optional; comma-separated IDs"></label><button>Add identity</button></form><p id="roles-list"></p><form id="edit-roles" class="settings-form"><label>Identity ID<input name="identity" required></label><label>New roles<input name="roles" placeholder="Clear to remove roles"></label><button>Update access</button></form></section>
+  <section><h3>Connect an external assistant</h3><p>Issue a player credential. It is shown once and does not grant workspace or owner access.</p><button id="issue" type="button" class="quiet">Issue credential for current identity</button><pre id="credential" hidden></pre><form id="revoke" class="settings-form"><label>Credential ID<input name="credential" required></label><button>Revoke current identity’s credential</button></form></section>
+  <p id="settings-status" role="status"></p>
+</dialog>
+</body></html>

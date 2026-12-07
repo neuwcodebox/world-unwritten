@@ -1,0 +1,137 @@
+import { createServer } from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { append, check, digest, Fault, id, publicError, token, verifyToken } from '../core/files.mjs';
+import { mcpHttp } from './mcp.mjs';
+
+const web = fileURLToPath(new URL('../../web/',import.meta.url));
+const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/styles.css':['styles.css','text/css; charset=utf-8']};
+function json(res,code,data){res.writeHead(code,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
+async function bodyOf(req){
+  let total=0;const chunks=[];
+  for await(const x of req){total+=x.length;check(total<=250000,'BODY_TOO_LARGE','Request body too large.',413);chunks.push(x);}
+  if(!total)return {};
+  check(String(req.headers['content-type']).startsWith('application/json'),'BAD_REQUEST','JSON input required.',415);
+  try{return JSON.parse(Buffer.concat(chunks).toString());}catch{throw new Fault('BAD_REQUEST','Invalid JSON request.');}
+}
+function serveApprove(job,action,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(new Fault('CANCELLED','The request was stopped.',499));return;}
+    const onAbort=()=>{job.pending=null;job.decide=null;reject(new Fault('CANCELLED','The request was stopped.',499));};
+    signal.addEventListener('abort',onAbort,{once:true});
+    job.phase='approval';job.pending=action;
+    job.decide=(allowed)=>{
+      signal.removeEventListener('abort',onAbort);job.pending=null;job.decide=null;job.phase='working';resolve(allowed);
+    };
+  });
+}
+export async function launchHttp({library,runner,port=0,owner=token(),onError=()=>{}}){
+  const ownerHash=digest(owner), mcp=mcpHttp(library), jobs=new Map;let origin;
+  function prune(){
+    for(const [k,j] of jobs)if(j.finished&&Date.now()-j.finished>60*60*1000)jobs.delete(k);
+    if(jobs.size>=128){const found=[...jobs].find(([,j])=>j.finished);if(found)jobs.delete(found[0]);}
+  }
+  function runJob(world,sid,identity,input,kind){
+    prune();check(jobs.size<128,'BUSY','Too many tasks are running.',429);
+    check(![...jobs.values()].some(j=>j.world===world.base&&j.sid===sid&&!j.finished),'BUSY','Wait for or stop the current session task.',409);
+    const job={id:randomUUID(),world:world.base,sid,phase:'working',pending:null,controller:new AbortController,result:null,finished:null};
+    jobs.set(job.id,job);
+    void (async()=>{
+      try{
+        if(kind==='chat'){
+          check(typeof input==='string'&&input.trim()&&input.length<=10000,'BAD_REQUEST','Enter a message of up to 10,000 characters.');
+          const player=await world.identity(identity);
+          const meta=await world.meta();
+          const cwd=world.file(`role-sessions/player/${sid}`);await fs.mkdir(cwd,{recursive:true});
+          await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
+          await world.recordChat(identity,sid,{role:'user',text:input});
+          const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,model:meta.model,signal:job.controller.signal,
+            announce:({phase})=>{if(!job.pending)job.phase=phase;},
+            prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
+            onTool:async (tool,args,signal)=>{
+              if(tool==='interact'){
+                check(typeof args?.action==='string'&&args.action.length<=6000,'BAD_ACTION','Invalid action.');
+                const ok=await serveApprove(job,args.action,job.controller.signal);
+                if(!ok)return {status:'declined',message:'The user did not authorize the action. Nothing was changed.'};
+              }
+              return world.invoke(identity,sid,tool,args,{signal:job.controller.signal});
+            }});
+          check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
+          await world.recordChat(identity,sid,{role:'assistant',text});job.result={text};
+        }else job.result=await world.invoke(identity,sid,kind,input,{signal:job.controller.signal});
+        job.phase='complete';
+      }catch(e){
+        job.phase=job.controller.signal.aborted?'cancelled':'error';
+        job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped.'}:publicError(e);
+        if(!(e instanceof Fault)&&job.phase!=='cancelled')onError(e);
+      }finally{job.pending=null;job.decide=null;job.finished=Date.now();}
+    })();
+    return job.id;
+  }
+  const server=createServer({requestTimeout:240000},async(req,res)=>{
+    res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');
+    res.setHeader('content-security-policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    try{
+      check(req.headers.host===new URL(origin).host,'FORBIDDEN','Invalid local host.',403);
+      check(!req.headers.origin||req.headers.origin===origin,'FORBIDDEN','Cross-origin request denied.',403);
+      const p=new URL(req.url,origin).pathname;
+      if(req.method==='GET'&&Object.hasOwn(staticFiles,p)){
+        const [file,type]=staticFiles[p];res.writeHead(200,{'content-type':type});res.end(await fs.readFile(path.join(web,file)));return;
+      }
+      const parts=p.split('/').filter(Boolean);
+      if(parts[0]==='mcp'&&parts.length===2){
+        const body=req.method==='POST'?await bodyOf(req):undefined;
+        await mcp.handle(req,res,parts[1],body);return;
+      }
+      check(parts[0]==='api'&&verifyToken(req.headers['x-world-owner'],ownerHash),'FORBIDDEN','Open the private local URL printed by the launcher.',403);
+      const method=req.method;
+      const data=method==='POST'?await bodyOf(req):{};
+      const [,resource,w,verb]=parts;
+      if(resource==='runner'&&method==='GET')return json(res,200,await runner.inspect());
+      if(resource==='jobs'&&w){
+        const j=jobs.get(w);check(j,'NOT_FOUND','Task not found.',404);
+        if(method==='GET')return json(res,200,{id:j.id,phase:j.phase,pending:j.pending,result:j.result});
+        if(method==='POST'&&verb==='cancel'){j.controller.abort();return json(res,200,{ok:true});}
+        if(method==='POST'&&verb==='approve'){check(j.decide&&typeof data.allowed==='boolean','NO_APPROVAL','No action is awaiting a decision.',409);j.decide(data.allowed);return json(res,200,{ok:true});}
+      }
+      if(resource==='worlds'&&!w){
+        if(method==='GET')return json(res,200,await library.list());
+        if(method==='POST'){const world=await library.create(data);return json(res,201,await world.meta());}
+      }
+      if(resource==='worlds'&&w){
+        const world=await library.get(w);
+        if(!verb&&method==='GET')return json(res,200,await world.meta());
+        if(verb==='model'&&method==='POST')return json(res,200,await world.setModel(data.model??null));
+        if(verb==='roles'&&method==='GET')return json(res,200,await world.roles());
+        if(verb==='roles'&&method==='POST')return json(res,201,await world.addRole(data));
+        if(verb==='identities'&&method==='GET')return json(res,200,await world.identities());
+        if(verb==='identities'&&method==='POST')return json(res,201,await world.addIdentity(data));
+        if(verb==='identity-roles'&&method==='POST')return json(res,200,await world.setIdentityRoles(data.identity,data.roles));
+        if(verb==='credential'&&method==='POST')return json(res,201,await world.issue(data.identity));
+        if(verb==='revoke'&&method==='POST')return json(res,200,await world.revoke(data.identity,data.credential));
+        if(verb==='sessions'&&method==='GET')return json(res,200,await world.sessions(new URL(req.url,origin).searchParams.get('identity')));
+        if(verb==='sessions'&&method==='POST')return json(res,201,{sid:await world.newSession(data.identity)});
+        if(verb==='history'&&method==='POST'){
+          const [events,chat]=await Promise.all([world.events(data.sid,data.identity),world.events(data.sid,data.identity,'chat')]);return json(res,200,{events,chat});
+        }
+        if(verb==='invoke'&&method==='POST'){
+          check(['search','open','interact','chat'].includes(data.tool),'NO_TOOL','Unknown action.');
+          await world.session(data.sid,data.identity);return json(res,202,{job:runJob(world,data.sid,data.identity,data.input,data.tool)});
+        }
+      }
+      throw new Fault('NOT_FOUND','Page or endpoint not found.',404);
+    }catch(e){
+      if(!(e instanceof Fault))onError(e);
+      if(!res.headersSent)json(res,e.status??500,publicError(e));else res.end();
+    }
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+  origin='http://127.0.0.1:'+server.address().port;
+  return {server,origin,owner,url:origin+'/#'+owner,close:async()=>{
+    for(const j of jobs.values())if(!j.finished)j.controller.abort();
+    runner?.close?.();await mcp.close();
+    await new Promise(resolve=>{server.close(resolve);server.closeAllConnections?.();});
+  }};
+}
