@@ -118,3 +118,31 @@ test('local stdio bridge works with a standard MCP client',async t=>{
     assert.equal(result.structuredContent.id,'harbour-log');
   } finally {await client.close();}
 });
+
+test('relaunch on a different port restores the selected world, non-default identity, and older session',async t=>{
+  const {lib,w}=await harness(t);
+  const {id:world}=await w.meta();
+  await w.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
+  const sid=await w.newSession('librarian');
+  await w.newSession('librarian');
+  await w.recordChat('librarian',sid,{role:'user',text:'Continue my archive investigation.'});
+  const first=await launchHttp({library:lib});
+  const call=(app,url,body,key=app.owner)=>fetch(app.origin+url,{
+    method:body===undefined?'GET':'POST',headers:{'x-world-owner':key,'content-type':'application/json'},
+    body:body===undefined?undefined:JSON.stringify(body),
+  });
+  const selection={world,identity:'librarian',sid};
+  let second;
+  try{
+    assert.deepEqual(await(await call(first,'/api/selection',selection)).json(),selection);
+    assert.equal((await call(first,'/api/selection',{...selection,identity:'visitor'})).status,404);
+    const fresh=new Library(lib.root,null,{lexicalOnly:true});
+    second=await launchHttp({library:fresh});
+    assert.notEqual(first.origin,second.origin);
+    await first.close();
+    assert.equal((await call(second,'/api/selection',undefined,first.owner)).status,403);
+    assert.deepEqual(await(await call(second,'/api/selection')).json(),selection);
+    const resumed=await(await call(second,'/api/worlds/'+world+'/history',{identity:selection.identity,sid})).json();
+    assert.equal(resumed.chat[0].text,'Continue my archive investigation.');
+  }finally{if(first.server.listening)await first.close();await second?.close();}
+});

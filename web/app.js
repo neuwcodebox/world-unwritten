@@ -1,7 +1,13 @@
 const el=id=>document.getElementById(id);
 const state={owner:location.hash.slice(1)||sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],events:[],job:null,identityNames:[]};
 if(location.hash){sessionStorage.setItem('wu-owner',state.owner);history.replaceState(null,'',location.pathname);}
-const remember=()=>localStorage.setItem('wu-last',JSON.stringify({world:state.world,identity:state.identity,sid:state.sid}));
+let remembered={}, saveSelection=Promise.resolve();
+function remember(){
+  const value={world:state.world,identity:state.identity,sid:state.sid};
+  remembered=value;
+  saveSelection=saveSelection.catch(()=>{}).then(()=>api('/api/selection',value));
+  return saveSelection;
+}
 const endpoint=(suffix='')=>'/api/worlds/'+state.world+suffix;
 async function api(url,data) {
   const r=await fetch(url,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':state.owner??'',...(data===undefined?{}:{'content-type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data)});
@@ -13,7 +19,7 @@ function message(msg){if(el('settings-dialog').open){el('settings-status').textC
 function option(value,label){const node=text('option',label);node.value=value;return node;}
 function button(label,fn,cls='quiet'){const b=text('button',label,cls);b.type='button';b.onclick=pipe(fn);return b;}
 function clear(node){node.replaceChildren();}
-function last(){try{return JSON.parse(localStorage.getItem('wu-last')??'null')??{};}catch{return {};}}
+function oldSelection(){try{return JSON.parse(localStorage.getItem('wu-last')??'null')??{};}catch{return {};}}
 function trace(records){
   state.events=records;const parent=el('events');clear(parent);
   for(const r of [...records].reverse()){
@@ -69,7 +75,7 @@ async function loadSessions(preferred){
   for(const row of rows)el('session').append(option(row.id,new Date(row.created).toLocaleString()));
   if(!rows.length){state.sid=(await api(endpoint('/sessions'),{identity:state.identity})).sid;return loadSessions(state.sid);}
   state.sid=rows.find(r=>r.id===preferred)?.id??rows[0].id;
-  el('session').value=state.sid;remember();await readHistory(true);
+  el('session').value=state.sid;await remember();await readHistory(true);
 }
 async function selectWorld(worldId,saved){
   state.world=worldId;
@@ -86,7 +92,7 @@ async function worlds(){
   state.worlds=await api('/api/worlds');const list=el('world-list');clear(list);
   if(!state.worlds.length)return;
   list.append(text('h2','Your worlds'));
-  for(const w of state.worlds)list.append(button(w.title,()=>selectWorld(w.id,last().world===w.id?last():null)));
+  for(const w of state.worlds)list.append(button(w.title,()=>selectWorld(w.id,remembered.world===w.id?remembered:null)));
   list.hidden=false;
 }
 async function makeWorld(data){
@@ -121,7 +127,7 @@ el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}
 el('new-session').onclick=pipe(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid));
 el('switch-world').onclick=pipe(async()=>{el('workspace').hidden=true;el('welcome').hidden=false;state.world=null;await worlds();});
 el('identity').onchange=pipe(async e=>{state.identity=e.target.value;await loadSessions();});
-el('session').onchange=pipe(async e=>{state.sid=e.target.value;remember();await readHistory(true);});
+el('session').onchange=pipe(async e=>{state.sid=e.target.value;await remember();await readHistory(true);});
 const tabButtons=[...document.querySelectorAll('[data-mode]')];
 for(const b of tabButtons)b.onclick=()=>setMode(b.dataset.mode);
 function setMode(mode){state.mode=mode;for(const b of tabButtons)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));el('input').placeholder={chat:'What would you like to investigate?',search:'Search records, a name, or a description…',interact:'I send a message to…'}[mode];el('send').textContent={chat:'Send ↑',search:'Search ↑',interact:'Act ↑'}[mode];}
@@ -156,5 +162,6 @@ el('issue').onclick=pipe(async()=>{
   el('credential').textContent=JSON.stringify({url:location.origin+'/mcp/'+state.world,authorization:'Bearer '+r.token,credential_id:r.credential},null,2);el('credential').hidden=false;
 });
 await pipe(async()=>{
-  await worlds();const saved=last();if(state.worlds.some(w=>w.id===saved.world))await selectWorld(saved.world,saved);
+  remembered=(await api('/api/selection'))??oldSelection();
+  await worlds();if(state.worlds.some(w=>w.id===remembered.world))await selectWorld(remembered.world,remembered);
 })();

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { append, check, digest, Fault, id, publicError, token, verifyToken } from '../core/files.mjs';
+import { append, check, digest, Fault, id, publicError, readJson, token, verifyToken, writeJson } from '../core/files.mjs';
 import { mcpHttp } from './mcp.mjs';
 
 const web = fileURLToPath(new URL('../../web/',import.meta.url));
@@ -29,6 +29,12 @@ function serveApprove(job,action,signal){
 }
 export async function launchHttp({library,runner,port=0,owner=token(),onError=()=>{}}){
   const ownerHash=digest(owner), mcp=mcpHttp(library), jobs=new Map;let origin;
+  const selectionFile=path.join(library.root,'.last-selection.json');
+  async function selection({world,identity,sid}){
+    check(id(world)&&id(identity)&&id(sid),'BAD_REQUEST','Invalid workspace selection.');
+    const w=await library.get(world);await w.identity(identity);await w.session(sid,identity);
+    return {world,identity,sid};
+  }
   function prune(){
     for(const [k,j] of jobs)if(j.finished&&Date.now()-j.finished>60*60*1000)jobs.delete(k);
     if(jobs.size>=128){const found=[...jobs].find(([,j])=>j.finished);if(found)jobs.delete(found[0]);}
@@ -89,6 +95,15 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
       const method=req.method;
       const data=method==='POST'?await bodyOf(req):{};
       const [,resource,w,verb]=parts;
+      if(resource==='selection'&&!w){
+        if(method==='POST'){const saved=await selection(data);await writeJson(selectionFile,saved);return json(res,200,saved);}
+        if(method==='GET'){
+          const saved=await readJson(selectionFile,null).catch(e=>{if(e instanceof SyntaxError)return null;throw e;});
+          if(!saved||typeof saved!=='object')return json(res,200,null);
+          const current=await selection(saved).catch(e=>{if(e instanceof Fault&&e.status<500)return null;throw e;});
+          return json(res,200,current);
+        }
+      }
       if(resource==='runner'&&method==='GET')return json(res,200,await runner.inspect());
       if(resource==='jobs'&&w){
         const j=jobs.get(w);check(j,'NOT_FOUND','Task not found.',404);
