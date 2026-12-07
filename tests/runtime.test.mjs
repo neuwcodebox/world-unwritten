@@ -10,8 +10,9 @@ import { toolServer } from '../src/transport/mcp.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Library } from '../src/core/world.mjs';
-import { Fault, writeJson } from '../src/core/files.mjs';
+import { digest, Fault, writeJson } from '../src/core/files.mjs';
 import { launchHttp } from '../src/transport/http.mjs';
+import { jobReceipts } from '../src/transport/jobs.mjs';
 import { fullText, hybrid } from '../src/core/search.mjs';
 
 const docs=(id,title,body,access=['public'])=>({id,title,body,access,aliases:[],date:'today',source:'fixture',type:'post',version:id,status:'published'});
@@ -369,4 +370,64 @@ test('live job reports observed stages, and a stopped engine is not a slow or us
   let final;
   for(let i=0;i<50;i++){final=await api('/api/jobs/'+job);if(final.result)break;await new Promise(r=>setTimeout(r,8));}
   assert.equal(final.phase,'stopped');assert.equal(final.result.error,'RUNNER_EXIT');
+});
+
+test('a new view recovers pending approval and consistent outcome without replaying the action',async t=>{
+  let executions=0;
+  const runner={async player({onTool,signal}){
+    const action=await onTool('interact',{action:'I ask after the ferry.'},signal);
+    return action.status==='declined'?'No action taken.':'A reply arrived.';
+  },async master({cwd}){
+    executions++;
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A reply arrived.',refs:[]});
+  }};
+  const {lib,w,sid}=await harness(t,runner);const {id:world}=await w.meta();
+  await w.addIdentity({identity:'other',label:'Other'});
+  let app=await launchHttp({library:lib,runner});
+  const api=async(route,body,key=app.owner)=>{
+    const r=await fetch(app.origin+route,{method:body===undefined?'GET':'POST',headers:{'x-world-owner':key,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+    return [r.status,await r.json()];
+  };
+  const waitFor=async(route,predicate)=>{
+    for(let i=0;i<80;i++){const [,v]=await api(route);if(v&&predicate(v))return v;await new Promise(r=>setTimeout(r,8));}
+    throw new Error('Job never reached expected state');
+  };
+  const endpoint='/api/worlds/'+world;
+  const requestId='job-reload-test';
+  const body={sid,identity:'visitor',tool:'chat',input:'Ask after the ferry.',requestId};
+  try{
+    const [status,{job}]=await api(endpoint+'/invoke',body);assert.equal(status,202);assert.equal(job,requestId);
+    assert.deepEqual(await api(endpoint+'/invoke',body),[202,{job}]);
+    assert.equal((await api(endpoint+'/invoke',{...body,input:'Different action'}))[0],409);
+    const lookup=endpoint+'/job?sid='+sid+'&identity=visitor';
+    const ready=await waitFor(lookup,v=>v.phase==='approval');
+    assert.equal(ready.id,job);assert.equal(ready.pending,'I ask after the ferry.');
+    assert.equal((await api(lookup,undefined,'unrelated key'))[0],403);
+    assert.equal((await api(endpoint+'/job?sid='+sid+'&identity=other'))[0],404);
+    assert.equal((await api('/api/jobs/'+job+'/approve',{allowed:true}))[0],200);
+    assert.equal((await api('/api/jobs/'+job+'/approve',{allowed:true}))[0],409);
+    const done=await waitFor(lookup,v=>v.finished);
+    assert.equal(done.phase,'complete');assert.equal(executions,1);
+    assert.equal((await w.events(sid,'visitor','chat')).at(-1).text,'A reply arrived.');
+    await app.close();app=await launchHttp({library:new Library(lib.root,runner,{lexicalOnly:true}),runner});
+    const [,archived]=await api(lookup);
+    assert.equal(archived.id,job);assert.equal(archived.phase,'complete');assert.equal(archived.finished,true);
+    assert.deepEqual(await api(endpoint+'/invoke',body),[202,{job}]);
+    assert.equal(executions,1);
+  }finally{await app.close();}
+});
+
+test('an accepted request without a confirmed outcome is not replayed after launcher restart',async t=>{
+  let calls=0;
+  const runner={async player(){calls++;return 'Duplicate';}};
+  const {lib,w,sid}=await harness(t,runner);const {id:world}=await w.meta();
+  const id='job-with-unknown-outcome', body={sid,identity:'visitor',tool:'chat',input:'Perform action.',requestId:id};
+  await jobReceipts(w,sid).accept({id,kind:body.tool,signature:digest(JSON.stringify([body.tool,body.input])),startedAt:Date.now()});
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const api=async(route,data)=>fetch(app.origin+route,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}).then(r=>r.json());
+  const endpoint='/api/worlds/'+world;
+  const status=await api(endpoint+'/job?sid='+sid+'&identity=visitor');
+  assert.equal(status.id,id);assert.equal(status.phase,'unavailable');assert.equal(status.finished,false);
+  assert.deepEqual(await api(endpoint+'/invoke',body),{job:id});
+  assert.equal(calls,0);
 });

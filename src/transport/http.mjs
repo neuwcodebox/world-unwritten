@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { append, check, digest, Fault, id, publicError, readJson, token, verifyToken, writeJson } from '../core/files.mjs';
 import { mcpHttp } from './mcp.mjs';
+import { checkReplay, jobReceipts, jobStatus, receiptStatus, report } from './jobs.mjs';
 
 const web = fileURLToPath(new URL('../../web/',import.meta.url));
 const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/styles.css':['styles.css','text/css; charset=utf-8']};
@@ -15,9 +16,6 @@ async function bodyOf(req){
   if(!total)return {};
   check(String(req.headers['content-type']).startsWith('application/json'),'BAD_REQUEST','JSON input required.',415);
   try{return JSON.parse(Buffer.concat(chunks).toString());}catch{throw new Fault('BAD_REQUEST','Invalid JSON request.');}
-}
-function report(job,phase,details={}){
-  job.phase=phase;job.role=details.role??null;job.step=details.step??null;job.updatedAt=Date.now();
 }
 function serveApprove(job,action,signal){
   return new Promise((resolve,reject)=>{
@@ -42,15 +40,32 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
     for(const [k,j] of jobs)if(j.finished&&Date.now()-j.finished>60*60*1000)jobs.delete(k);
     if(jobs.size>=128){const found=[...jobs].find(([,j])=>j.finished);if(found)jobs.delete(found[0]);}
   }
-  function runJob(world,sid,identity,input,kind){
+  function matchingJob(world,sid,jobId){
+    if(jobId){
+      const job=jobs.get(jobId);
+      return job?.world===world.base&&job.sid===sid?job:null;
+    }
+    return [...jobs.values()].reverse().find(j=>j.world===world.base&&j.sid===sid)??null;
+  }
+  async function runJob(world,sid,identity,input,kind,requestId){
+    const jobId=requestId??randomUUID();
+    check(id(jobId),'BAD_REQUEST','Invalid request ID.');
+    const signature=digest(JSON.stringify([kind,input]));
+    const receipts=jobReceipts(world,sid);
+    const previous=await receipts.read(jobId);
+    const active=matchingJob(world,sid,jobId);
+    if(active||previous){checkReplay(active??previous,signature);return jobId;}
+    check(!jobs.has(jobId),'REQUEST_CONFLICT','That request ID belongs to a different session.',409);
     prune();check(jobs.size<128,'BUSY','Too many tasks are running.',429);
     check(![...jobs.values()].some(j=>j.world===world.base&&j.sid===sid&&!j.finished),'BUSY','Wait for or stop the current session task.',409);
-    const job={id:randomUUID(),world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
+    const job={id:jobId,kind,signature,world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
     report(job,'starting');
     jobs.set(job.id,job);
     const announce=({phase,...details})=>{if(!job.pending&&!job.finished&&!job.controller.signal.aborted)report(job,phase,details);};
-    void (async()=>{
+    job.done=(async()=>{
       try{
+        await receipts.accept(job);
+        job.controller.signal.throwIfAborted();
         if(kind==='chat'){
           check(typeof input==='string'&&input.trim(),'BAD_REQUEST','Enter a message.');
           const player=await world.identity(identity);
@@ -77,7 +92,10 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
         report(job,job.controller.signal.aborted?'cancelled':['RUNNER_EXIT','RUNNER_STOPPED'].includes(e.code)?'stopped':'error');
         job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped by user.'}:publicError(e);
         if(!(e instanceof Fault)&&job.phase!=='cancelled')onError(e);
-      }finally{job.pending=null;job.decide=null;job.finished=Date.now();}
+      }finally{
+        job.pending=null;job.decide=null;job.finished=Date.now();
+        await receipts.finish(job).catch(onError);
+      }
     })();
     return job.id;
   }
@@ -113,8 +131,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
       if(resource==='runner'&&method==='GET')return json(res,200,await runner.inspect());
       if(resource==='jobs'&&w){
         const j=jobs.get(w);check(j,'NOT_FOUND','Task not found.',404);
-        if(method==='GET')return json(res,200,{id:j.id,phase:j.phase,pending:j.pending,result:j.result,role:j.role,step:j.step,
-          elapsedMs:(j.finished??Date.now())-j.startedAt,activityAgeMs:(j.finished??Date.now())-j.updatedAt});
+        if(method==='GET')return json(res,200,jobStatus(j));
         if(method==='POST'&&verb==='cancel'){if(!j.finished){report(j,'cancelling');j.controller.abort();}return json(res,200,{ok:true});}
         if(method==='POST'&&verb==='approve'){check(j.decide&&typeof data.allowed==='boolean','NO_APPROVAL','No action is awaiting a decision.',409);j.decide(data.allowed);return json(res,200,{ok:true});}
       }
@@ -143,9 +160,16 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           ]);
           return json(res,200,{events:events.rows,chat:chat.rows,before:{events:events.before,chat:chat.before}});
         }
+        if(verb==='job'&&method==='GET'){
+          const params=new URL(req.url,origin).searchParams;
+          const sid=params.get('sid'),identity=params.get('identity'),jobId=params.get('id');
+          await world.identity(identity);await world.session(sid,identity);
+          const active=matchingJob(world,sid,jobId);
+          return json(res,200,active?jobStatus(active):receiptStatus(await jobReceipts(world,sid).read(jobId)));
+        }
         if(verb==='invoke'&&method==='POST'){
           check(['search','open','interact','chat'].includes(data.tool),'NO_TOOL','Unknown action.');
-          await world.session(data.sid,data.identity);return json(res,202,{job:runJob(world,data.sid,data.identity,data.input,data.tool)});
+          await world.identity(data.identity);await world.session(data.sid,data.identity);return json(res,202,{job:await runJob(world,data.sid,data.identity,data.input,data.tool,data.requestId)});
         }
       }
       throw new Fault('NOT_FOUND','Page or endpoint not found.',404);
@@ -158,7 +182,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
   origin='http://127.0.0.1:'+server.address().port;
   return {server,origin,owner,url:origin+'/#'+owner,close:async()=>{
     for(const j of jobs.values())if(!j.finished)j.controller.abort();
-    runner?.close?.();await mcp.close();
+    runner?.close?.();await mcp.close();await Promise.allSettled([...jobs.values()].map(job=>job.done));
     await new Promise(resolve=>{server.close(resolve);server.closeAllConnections?.();});
   }};
 }

@@ -98,7 +98,7 @@ async function loadSessions(preferred){
   for(const row of rows)el('session').append(option(row.id,new Date(row.created).toLocaleString()));
   if(!rows.length){state.sid=(await api(endpoint('/sessions'),{identity:state.identity})).sid;return loadSessions(state.sid);}
   state.sid=rows.find(r=>r.id===preferred)?.id??rows[0].id;
-  el('session').value=state.sid;await remember();await readHistory(true);
+  el('session').value=state.sid;await remember();await readHistory(true);await restoreJob();
 }
 async function selectWorld(worldId,saved){
   state.world=worldId;
@@ -122,75 +122,125 @@ async function makeWorld(data){
   const w=await api('/api/worlds',data);await selectWorld(w.id);
 }
 const waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
-const labels={starting:'Starting',thinking:'Waiting for model output',working:'Working',approval:'Waiting for your decision',retrying:'Codex reported a retry',cancelling:'Stopping',cancelled:'Stopped by you',complete:'Complete',stopped:'Codex stopped before completion',error:'Failed'};
+const labels={starting:'Starting',thinking:'Waiting for model output',working:'Working',approval:'Waiting for your decision',retrying:'Codex reported a retry',cancelling:'Stopping',cancelled:'Stopped by you',complete:'Complete',stopped:'Codex stopped before completion',error:'Failed',unavailable:'The previous launcher did not report an outcome'};
 const steps={search:'Searching records',open:'Opening a record',prepare:'Preparing the draft',publish:'Validating and publishing',tool:'Running a tool'};
 const roles={player:'Player',master:'Master',actor:'Character'};
-function jobLabel(v){
-  const label=steps[v.step]??labels[v.phase]??'Status unknown';
-  if(v.result||v.phase==='approval')return label;
+function showJob(v){
+  const label=[roles[v.role],steps[v.step]??labels[v.phase]??'Status unknown'].filter(Boolean).join(' · ');
   const age=Math.max(0,Math.floor((v.activityAgeMs??0)/1000));
-  return [roles[v.role],label,age>0?'last update '+age+'s ago':null].filter(Boolean).join(' · ');
+  const status=el('job-status');
+  if(status.textContent!==label)status.textContent=label;
+  el('job-meta').textContent=!v.finished&&v.phase!=='approval'&&age>0?'Last update '+age+'s ago':'';
+}
+function scopeNow(){return {world:state.world,sid:state.sid,identity:state.identity};}
+function scopeKey(scope){return 'wu-request:'+scope.world+':'+scope.sid+':'+scope.identity;}
+function sameScope(scope){return scope.world===state.world&&scope.sid===state.sid&&scope.identity===state.identity;}
+function jobLink(scope,job){
+  const query=new URLSearchParams({sid:scope.sid,identity:scope.identity,...(job?{id:job}:{})});
+  return '/api/worlds/'+scope.world+'/job?'+query;
 }
 function controls(busy){
   for(const id of ['send','identity','session','new-session','switch-world'])el(id).disabled=busy;
   el('stop').hidden=!busy;el('stop').disabled=false;
   if(!busy){el('approval').hidden=true;el('check-job').hidden=true;}
 }
-function forgetJob(){state.job=null;controls(false);}
+function forgetJob(scope){
+  sessionStorage.removeItem(scopeKey(scope));state.job=null;controls(false);
+}
 let polling=false;
-async function followJob(job,tool){
-  if(polling||state.job!==job)return;
+async function followJob(scope,job){
+  if(polling||state.job!==job||!sameScope(scope))return;
   polling=true;el('check-job').hidden=true;
   try{
-    let current;
-    do{
-      current=await api('/api/jobs/'+job);
-      el('job-status').textContent=jobLabel(current);
-      el('approval').hidden=!current.pending;
+    for(;;){
+      const current=await api(jobLink(scope,job));
+      if(!sameScope(scope)||state.job!==job)return;
+      if(!current){
+        forgetJob(scope);el('job-meta').textContent='';message('No accepted request was found. Nothing was resent.');
+        return;
+      }
+      showJob(current);el('approval').hidden=!current.pending;
       el('stop').disabled=current.phase==='cancelling';
       if(current.pending)el('approval-text').textContent=current.pending;
-      if(!current.result)await waitingDelay(260);
-    }while(!current.result);
-    renderResult(tool,current.result);forgetJob();await readHistory();
+      if(current.finished||current.phase==='unavailable'){
+        forgetJob(scope);await readHistory(true);
+        if(current.result?.error)bubble(current.result.message);
+        return;
+      }
+      await waitingDelay(450);
+    }
   }catch(e){
     if(state.job!==job){message(e.message);return;}
     el('approval').hidden=true;
-    if(e.code==='NOT_FOUND'){
-      forgetJob();
-      message('This launcher has no status for that job. Its outcome is unknown.');
-    }else{
-      el('job-status').textContent='Cannot read status. The job may still be running.';
-      el('check-job').hidden=false;
-    }
+    el('job-status').textContent='Cannot read status. The job may still be running.';
+    el('job-meta').textContent='';
+    el('check-job').hidden=false;
   }finally{polling=false;}
 }
-let activeTool;
-el('check-job').onclick=pipe(()=>state.job&&followJob(state.job,activeTool));
+async function restoreJob(){
+  const scope=scopeNow();
+  const id=sessionStorage.getItem(scopeKey(scope));
+  const current=await api(jobLink(scope,id));
+  if(!sameScope(scope))return;
+  if(!current){
+    if(id)forgetJob(scope);
+    el('job-status').textContent=id?'No accepted request was found. Nothing was resent.':'';
+    el('job-meta').textContent='';return;
+  }
+  showJob(current);
+  if(current.finished||current.phase==='unavailable'){
+    forgetJob(scope);
+    if(current.result?.error)bubble(current.result.message);
+    return;
+  }
+  state.job=current.id;controls(true);void followJob(scope,current.id);
+}
+el('check-job').onclick=pipe(()=>state.job&&followJob(scopeNow(),state.job));
 async function invoke(tool,input){
-  if(state.job||!state.sid)return;
+  if(state.job||!state.sid)return false;
+  const scope=scopeNow(), requestId=crypto.randomUUID();
+  sessionStorage.setItem(scopeKey(scope),requestId);
+  state.job=requestId;controls(true);
+  el('job-status').textContent='Submitting';el('job-meta').textContent='';
+  try{
+    const {job}=await api(endpoint('/invoke'),{sid:scope.sid,identity:scope.identity,requestId,tool,input});
+    state.job=job;sessionStorage.setItem(scopeKey(scope),job);
+  }catch(e){
+    if(e.status>=400&&e.status<500){
+      forgetJob(scope);
+      if(e.code==='BUSY')await restoreJob();else message(e.message);
+      return false;
+    }
+    el('job-status').textContent='Submission could not be confirmed. Check status before trying again.';
+    el('check-job').hidden=false;
+    return false;
+  }
   el('feed').querySelector('.empty')?.remove();
   if(tool==='chat')bubble(input,'user');
   else if(tool==='search')bubble('Search · '+input.query,'user');
   else if(tool==='interact')bubble(input.action,'user');
-  const {job}=await api(endpoint('/invoke'),{sid:state.sid,identity:state.identity,tool,input});
-  state.job=job;activeTool=tool;controls(true);
-  el('job-status').textContent='Starting';
-  await followJob(job,tool);
+  void followJob(scope,state.job);
+  return true;
 }
 el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
 el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
 el('new-session').onclick=pipe(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid));
 el('switch-world').onclick=pipe(async()=>{el('workspace').hidden=true;el('welcome').hidden=false;state.world=null;await worlds();});
 el('identity').onchange=pipe(async e=>{state.identity=e.target.value;await loadSessions();});
-el('session').onchange=pipe(async e=>{state.sid=e.target.value;await remember();await readHistory(true);});
+el('session').onchange=pipe(async e=>{state.sid=e.target.value;await remember();await readHistory(true);await restoreJob();});
 const tabButtons=[...document.querySelectorAll('[data-mode]')];
 for(const b of tabButtons)b.onclick=()=>setMode(b.dataset.mode);
 function setMode(mode){state.mode=mode;for(const b of tabButtons)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));el('input').placeholder={chat:'What would you like to investigate?',search:'Search records, a name, or a description…',interact:'I send a message to…'}[mode];el('send').textContent={chat:'Send ↑',search:'Search ↑',interact:'Act ↑'}[mode];}
 setMode('chat');
-el('composer').onsubmit=pipe(async()=>{const input=el('input');const v=input.value.trim();if(!v||state.job)return;input.value='';await invoke(state.mode,state.mode==='chat'?v:state.mode==='search'?{query:v}:{action:v});});
+el('composer').onsubmit=pipe(async()=>{const input=el('input');const raw=input.value,v=raw.trim();if(!v||state.job)return;const sent=await invoke(state.mode,state.mode==='chat'?v:state.mode==='search'?{query:v}:{action:v});if(sent&&input.value===raw)input.value='';});
 el('input').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el('composer').requestSubmit();}};
 el('stop').onclick=pipe(()=>state.job&&api('/api/jobs/'+state.job+'/cancel',{}));
-for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{if(!state.job)return;await api('/api/jobs/'+state.job+'/approve',{allowed});el('approval').hidden=true;});
+for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{
+  if(!state.job||el('approve').disabled)return;
+  el('approve').disabled=el('decline').disabled=true;
+  try{await api('/api/jobs/'+state.job+'/approve',{allowed});el('approval').hidden=true;}
+  finally{el('approve').disabled=el('decline').disabled=false;}
+});
 const roleFields=['master','player'];
 const defaultEfforts=['none','minimal','low','medium','high','xhigh'];
 function showAgents(agents){
