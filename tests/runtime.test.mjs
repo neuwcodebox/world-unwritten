@@ -39,12 +39,12 @@ test('identity is authoritative, credentials can be revoked, and operations surv
   const vis=await w.invoke('visitor',sid,'search',{query:'백야호',roles:['archive']});
   assert.ok(vis.results.length);assert.ok(!vis.results.some(x=>x.id==='internal-note'));
   await assert.rejects(w.invoke('visitor',sid,'open',{id:'internal-note'}),{code:'NOT_FOUND'});
-  await w.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
+  await w.access.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
   const ls=await w.newSession('librarian');
   assert.equal((await w.invoke('librarian',ls,'open',{id:'internal-note'})).id,'internal-note');
   await assert.rejects(w.events(ls,'visitor'),{code:'NOT_FOUND'});
-  const credential=await w.issue('librarian');assert.equal((await w.authenticate(credential.token)).id,'librarian');
-  await w.revoke('librarian',credential.credential);await assert.rejects(w.authenticate(credential.token),{code:'FORBIDDEN'});
+  const credential=await w.access.issue('librarian');assert.equal((await w.access.authenticate(credential.token)).id,'librarian');
+  await w.access.revoke('librarian',credential.credential);await assert.rejects(w.access.authenticate(credential.token),{code:'FORBIDDEN'});
   const reopened=await new Library(root,null,{lexicalOnly:true}).get((await w.meta()).id);
   assert.equal((await reopened.events(sid,'visitor')).length,2);
   assert.equal((await reopened.invoke('visitor',sid,'open',{id:'witness'})).version,(await w.invoke('visitor',sid,'open',{id:'witness'})).version);
@@ -85,7 +85,7 @@ test('loopback interface, human-controlled assistant actions, and a real MCP cli
     assert.equal(r.status,'declined');assert.match(r.text,/user declined this action.*not carried out/);
     return 'Outcome: '+r.status;
   }};
-  const {lib,w,sid}=await harness(t,runner);const meta=await w.meta();const key=await w.issue('visitor');
+  const {lib,w,sid}=await harness(t,runner);const meta=await w.meta();const key=await w.access.issue('visitor');
   const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
   const api=async(route,body)=>fetch(app.origin+route,{method:body===undefined?'GET':'POST',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   assert.equal((await fetch(app.origin+'/api/worlds')).status,403);
@@ -109,7 +109,7 @@ test('loopback interface, human-controlled assistant actions, and a real MCP cli
 test('local stdio bridge works with a standard MCP client',async t=>{
   const {lib,w}=await harness(t);
   const app=await launchHttp({library:lib});t.after(()=>app.close());
-  const {id}=await w.meta();const {token}=await w.issue('visitor');
+  const {id}=await w.meta();const {token}=await w.access.issue('visitor');
   const client=new Client({name:'stdio-client',version:'1.0.0'});
   const transport=new StdioClientTransport({
     command:process.execPath,
@@ -127,7 +127,7 @@ test('local stdio bridge works with a standard MCP client',async t=>{
 test('relaunch on a different port restores the selected world, non-default identity, and older session',async t=>{
   const {lib,w}=await harness(t);
   const {id:world}=await w.meta();
-  await w.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
+  await w.access.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
   const sid=await w.newSession('librarian');
   await w.newSession('librarian');
   await w.recordChat('librarian',sid,{role:'user',text:'Continue my archive investigation.'});
@@ -209,7 +209,7 @@ test('private replies use registered player identities, never actor IDs as an AC
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A private reply arrives.',refs:['private-reply']});
   }};
   const {w,sid}=await harness(t,runner);
-  await w.addIdentity({identity:'outsider',label:'Another visitor'});await w.issue('visitor');
+  await w.access.addIdentity({identity:'outsider',label:'Another visitor'});await w.access.issue('visitor');
   const before=(await w.meta()).head;
   await assert.rejects(w.invoke('visitor',sid,'interact',{action:'I ask Sandglass about the light.'}),{code:'MASTER_CONTRACT'});
   assert.equal((await w.meta()).head,before);
@@ -290,7 +290,7 @@ test('published reads, settings and permission changes do not wait for a running
   try{
     await began;assert.equal((await w.invoke('visitor',sid,'open',{id:'harbour-log'})).id,'harbour-log');
     await w.setAgents({master:{model:'new-model'},player:{}});
-    await w.setIdentityRoles('visitor',['archive']);
+    await w.access.setIdentityRoles('visitor',['archive']);
   }finally{release();}
   await assert.rejects(busy,{code:'ACCESS_CHANGED'});
   assert.equal((await w.meta()).agents.master.model,'new-model');
@@ -382,7 +382,7 @@ test('a new view recovers pending approval and consistent outcome without replay
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A reply arrived.',refs:[]});
   }};
   const {lib,w,sid}=await harness(t,runner);const {id:world}=await w.meta();
-  await w.addIdentity({identity:'other',label:'Other'});
+  await w.access.addIdentity({identity:'other',label:'Other'});
   let app=await launchHttp({library:lib,runner});
   const api=async(route,body,key=app.owner)=>{
     const r=await fetch(app.origin+route,{method:body===undefined?'GET':'POST',headers:{'x-world-owner':key,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -466,14 +466,14 @@ test('owner can revise the world definition without rewriting old canon or block
 
 test('the owner can list connections by name without exposing any token or digest',async t=>{
   const {lib,w}=await harness(t);const {id}=await w.meta();
-  const granted=await w.issue('visitor','Research assistant');
-  assert.equal((await w.authenticate(granted.token)).credential,granted.credential);
+  const granted=await w.access.issue('visitor','Research assistant');
+  assert.equal((await w.access.authenticate(granted.token)).credential,granted.credential);
   const app=await launchHttp({library:lib});t.after(()=>app.close());
   const path='/api/worlds/'+id+'/credentials?identity=visitor';
   assert.equal((await fetch(app.origin+path,{headers:{authorization:'Bearer '+granted.token}})).status,403);
   const rows=await fetch(app.origin+path,{headers:{'x-world-owner':app.owner}}).then(r=>r.json());
   assert.deepEqual(rows,[{id:granted.credential,label:'Research assistant',createdAt:rows[0].createdAt}]);
-  let revoked;const remove=w.onCredentialRevoked(id=>revoked=id);
-  await w.revoke('visitor',granted.credential);remove();
-  assert.equal(revoked,granted.credential);assert.deepEqual(await w.credentials('visitor'),[]);
+  let revoked;const remove=w.access.onCredentialRevoked(id=>revoked=id);
+  await w.access.revoke('visitor',granted.credential);remove();
+  assert.equal(revoked,granted.credential);assert.deepEqual(await w.access.credentials('visitor'),[]);
 });

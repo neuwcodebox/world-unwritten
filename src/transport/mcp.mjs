@@ -29,7 +29,7 @@ export function mcpHttp(library) {
     const auth = String(req.headers.authorization ?? '').match(/^Bearer ([^\s]+)$/i);
     check(auth, 'FORBIDDEN', 'Player bearer token required.', 401);
     const world = await library.get(worldId);
-    const identity = await world.authenticate(auth[1]);
+    const identity = await world.access.authenticate(auth[1]);
     const sid = req.headers['mcp-session-id'];
     let entry = sessions.get(sid);
     if (sid) {
@@ -47,7 +47,7 @@ export function mcpHttp(library) {
     const server = toolServer(async (name, args, signal) => {
       const operationSignal = AbortSignal.any([signal, lifetime.signal]);
       return abortable(async () => {
-        const current = await world.identity(identity.id);
+        const current = await world.access.identity(identity.id);
         const scope = JSON.stringify([worldId, identity.id, identity.credential, worldSession, [...current.roles].sort()]);
         return contract.invoke(name, args,
           (tool, input) => world.invoke(identity.id, worldSession, tool, input, { signal: operationSignal }), scope);
@@ -79,7 +79,7 @@ export function mcpHttp(library) {
       live.delete(entry);
       unsubscribe();
     };
-    const unsubscribe = world.onCredentialRevoked(credential => {
+    const unsubscribe = world.access.onCredentialRevoked(credential => {
       if (credential !== identity.credential) return;
       revoked = true;
       lifetime.abort(new Fault('CANCELLED', 'The connection was closed.'));
@@ -93,7 +93,7 @@ export function mcpHttp(library) {
     transport.onclose = stop;
     try {
       // The credential may have been revoked while the conversation was opening.
-      await world.authenticate(auth[1]);
+      await world.access.authenticate(auth[1]);
       lifetime.signal.throwIfAborted();
       await server.connect(transport);
       entry.track(req, res);

@@ -24,7 +24,7 @@ async function fixture(t, runner) {
   const app = await launchHttp({ library: lib, runner });
   const worldId = (await world.meta()).id;
   const endpoint = new URL('/mcp/' + worldId, app.origin);
-  const issued = await world.issue('visitor');
+  const issued = await world.access.issue('visitor');
   const clients = [];
   // Close the client transports before closing the HTTP server on all platforms.
   t.after(async () => {
@@ -89,8 +89,8 @@ test('HTTP and stdio expose the same minimal tool schemas and semantic results',
   assert.equal(JSON.parse(wrongQuery.content[0].text).error, 'SEARCH_PAGE_UNAVAILABLE');
   const wrongClient = await cli.callTool({ name: 'search', arguments: { query: 'harbor', cursor: firstHttp.structuredContent.nextCursor } });
   assert.equal(JSON.parse(wrongClient.content[0].text).error, 'SEARCH_PAGE_UNAVAILABLE');
-  await world.addRole({role: 'archives', label: 'Archives'});
-  await world.setIdentityRoles('visitor', ['archives']);
+  await world.access.addRole({role: 'archives', label: 'Archives'});
+  await world.access.setIdentityRoles('visitor', ['archives']);
   const changedAccess = await http.callTool({ name: 'search', arguments: { query: 'harbor', cursor: firstHttp.structuredContent.nextCursor } });
   assert.equal(JSON.parse(changedAccess.content[0].text).error, 'SEARCH_PAGE_UNAVAILABLE');
 });
@@ -108,7 +108,7 @@ test('an MCP session belongs to its original credential; revocation cancels pend
     },
   };
   const { world, endpoint, issued, connect } = await fixture(t, runner);
-  const other = await world.issue('visitor');
+  const other = await world.access.issue('visitor');
   const first = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: { authorization: 'Bearer ' + issued.token } },
   });
@@ -123,7 +123,7 @@ test('an MCP session belongs to its original credential; revocation cancels pend
   const action = client.callTool({ name: 'interact', arguments: { action: 'I ask a question.' } }, undefined, {timeout: 4000});
   action.catch(() => {});
   await running;
-  await world.revoke('visitor', issued.credential);
+  await world.access.revoke('visitor', issued.credential);
   assert.equal(await cancelObserved, true);
   const stopped = await action;
   assert.equal(stopped.isError, true);

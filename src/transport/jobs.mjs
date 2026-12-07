@@ -1,4 +1,9 @@
-import { Fault, check, id, readJson, writeJson } from '../core/files.mjs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { createToolContract } from '../core/tool-contract.mjs';
+import { Fault, check, digest, id, publicError, readJson, writeJson } from '../core/files.mjs';
 
 export function report(job,phase,details={}){
   job.phase=phase;job.role=details.role??null;job.step=details.step??null;job.updatedAt=Date.now();
@@ -45,4 +50,126 @@ export function receiptStatus(receipt){
 
 export function checkReplay(job,signature){
   if(job&&job.signature!==signature)throw new Fault('REQUEST_CONFLICT','That request ID belongs to a different action.',409);
+}
+
+function serveApprove(job,action,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(new Fault('CANCELLED','The request was stopped.',499));return;}
+    const onAbort=()=>{job.pending=null;job.decide=null;reject(new Fault('CANCELLED','The request was stopped.',499));};
+    signal.addEventListener('abort',onAbort,{once:true});
+    report(job,'approval');job.pending=action;
+    job.decide=(allowed)=>{
+      signal.removeEventListener('abort',onAbort);job.pending=null;job.decide=null;report(job,'working');resolve(allowed);
+    };
+  });
+}
+export function createJobManager({runner,onError}){
+  const playerTools=createToolContract(), jobs=new Map();
+  function prune(){
+    for(const [k,j] of jobs)if(j.finished&&Date.now()-j.finished>60*60*1000)jobs.delete(k);
+    if(jobs.size>=128){const found=[...jobs].find(([,j])=>j.finished);if(found)jobs.delete(found[0]);}
+  }
+  function matchingJob(world,sid,jobId){
+    if(jobId){
+      const job=jobs.get(jobId);
+      return job?.world===world.base&&job.sid===sid?job:null;
+    }
+    return [...jobs.values()].reverse().find(j=>j.world===world.base&&j.sid===sid)??null;
+  }
+  async function playChat(world,job,{identity,input,announce}){
+    check(typeof input==='string'&&input.trim(),'BAD_REQUEST','Enter a message.');
+    const {sid,controller}=job;
+    const player=await world.access.identity(identity);
+    const meta=await world.meta();
+    const cwd=world.file(`role-sessions/player/${sid}`);
+    await fs.mkdir(cwd,{recursive:true});
+    await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
+    await world.recordChat(identity,sid,{role:'user',text:input});
+
+    async function onTool(name,input,signal=controller.signal){
+      const {roles}=await world.access.identity(identity);
+      const scope=JSON.stringify([meta.id,sid,identity,[...roles].sort()]);
+      return playerTools.invoke(name,input,async (tool,args)=>{
+        if(tool==='interact'){
+          check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Invalid action.');
+          if(!await serveApprove(job,args.action,signal))
+            return {status:'declined',message:'The user declined this action. It was not carried out.'};
+        }
+        return world.invoke(identity,sid,tool,args,{signal,announce});
+      },scope);
+    }
+
+    const text=await runner.player({
+      key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:controller.signal,announce,onTool,
+      prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
+    });
+    check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
+    await world.recordChat(identity,sid,{role:'assistant',text});
+    return {text};
+  }
+
+  async function start(world,{sid,identity,input,tool:kind,requestId}){
+    const jobId=requestId??randomUUID();
+    check(id(jobId),'BAD_REQUEST','Invalid request ID.');
+    const signature=digest(JSON.stringify([kind,input]));
+    const receipts=jobReceipts(world,sid);
+    const previous=await receipts.read(jobId);
+    const active=matchingJob(world,sid,jobId);
+    if(active||previous){checkReplay(active??previous,signature);return jobId;}
+    check(!jobs.has(jobId),'REQUEST_CONFLICT','That request ID belongs to a different session.',409);
+    prune();check(jobs.size<128,'BUSY','Too many tasks are running.',429);
+    check(![...jobs.values()].some(j=>j.world===world.base&&j.sid===sid&&!j.finished),'BUSY','Wait for or stop the current session task.',409);
+    const job={id:jobId,kind,signature,world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
+    report(job,'starting');
+    jobs.set(job.id,job);
+    const announce=({phase,...details})=>{if(!job.pending&&!job.finished&&!job.controller.signal.aborted)report(job,phase,details);};
+    job.done=(async()=>{
+      try{
+        await receipts.accept(job);
+        job.controller.signal.throwIfAborted();
+        job.result=kind==='chat'
+          ?await playChat(world,job,{identity,input,announce})
+          :await world.invoke(identity,sid,kind,input,{signal:job.controller.signal,announce});
+        report(job,'complete');
+      }catch(e){
+        report(job,job.controller.signal.aborted?'cancelled':['RUNNER_EXIT','RUNNER_STOPPED'].includes(e.code)?'stopped':'error');
+        job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped by user.'}:publicError(e);
+        if(!(e instanceof Fault)&&job.phase!=='cancelled')onError(e);
+      }finally{
+        job.pending=null;job.decide=null;job.finished=Date.now();
+        await receipts.finish(job).catch(onError);
+      }
+    })();
+    return job.id;
+  }
+
+  function get(jobId){
+    const job=jobs.get(jobId);
+    check(job,'NOT_FOUND','Task not found.',404);
+    return job;
+  }
+  return {
+    start,
+    status(jobId){return jobStatus(get(jobId));},
+    async find(world,sid,jobId){
+      const active=matchingJob(world,sid,jobId);
+      return active?jobStatus(active):receiptStatus(await jobReceipts(world,sid).read(jobId));
+    },
+    cancel(jobId){
+      const job=get(jobId);
+      if(!job.finished){report(job,'cancelling');job.controller.abort();}
+      return {ok:true};
+    },
+    approve(jobId,allowed){
+      const job=get(jobId);
+      check(job.decide&&typeof allowed==='boolean','NO_APPROVAL','No action is awaiting a decision.',409);
+      job.decide(allowed);
+      return {ok:true};
+    },
+    async close(){
+      for(const job of jobs.values())if(!job.finished)job.controller.abort();
+      runner?.close?.();
+      await Promise.allSettled([...jobs.values()].map(job=>job.done));
+    },
+  };
 }
