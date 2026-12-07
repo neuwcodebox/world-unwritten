@@ -6,13 +6,13 @@ import { EventEmitter } from 'node:events';
 import { Fault, digest, readJson, writeJson } from '../core/files.mjs';
 
 const TOOL_SCHEMAS=[
-  ['search','Search available records and reports.',{query:{type:'string'}},'query'],
+  ['search','Search available records and reports.',{query:{type:'string'},offset:{type:'integer',minimum:0},revision:{type:'string'},mode:{type:'string',enum:['hybrid','text-only','text-fallback']}},'query'],
   ['open','Open a record using the ID shown in search results.',{id:{type:'string'}},'id'],
   ['interact','Carry out the action the user has directed. State that action in natural language.',{action:{type:'string'}},'action'],
 ].map(([name,description,properties,arg])=>({type:'function',name,description,inputSchema:{type:'object',properties,required:[arg],additionalProperties:false},deferLoading:false}));
 
 const CLEAN={web_search:'disabled',features:{shell_tool:false,apps:false,plugins:false,unified_exec:false,multi_agent:false}};
-function elapsed(ms) { return new Fault('RUNNER_TIMEOUT',`Codex did not finish within ${Math.ceil(ms/1000)} seconds.`,504); }
+function elapsed(method) { return new Fault('RUNNER_RPC_TIMEOUT',`The Codex service did not answer ${method}.`,504); }
 class RPC extends EventEmitter {
   pending=new Map; handler; sequence=0; stopped=false;
   constructor(binary,role,prefix=[]) {
@@ -49,7 +49,7 @@ class RPC extends EventEmitter {
     if(this.stopped)return Promise.reject(new Fault('RUNNER_EXIT','Codex process is not running.',503));
     const id=++this.sequence;
     return new Promise((resolve,reject)=>{
-      const t=setTimeout(()=>{this.pending.delete(id);reject(elapsed(ms));},ms);
+      const t=ms===null?undefined:setTimeout(()=>{this.pending.delete(id);reject(elapsed(method));},ms);
       this.pending.set(id,{resolve:v=>{clearTimeout(t);resolve(v);},reject:e=>{clearTimeout(t);reject(e);}});
       this.send({jsonrpc:'2.0',id,method,params});
     });
@@ -61,9 +61,26 @@ class RPC extends EventEmitter {
   close(){this.child.kill();this.fail(new Fault('CANCELLED','Codex process stopped.',499));}
 }
 
+async function catalog(rpc){
+  const data=[];const seen=new Set();let cursor;
+  do{
+    const page=await rpc.call('model/list',{includeHidden:false,...(cursor?{cursor}:{})});
+    for(const x of page.data??[]){
+      const model=x.model??x.id;
+      if(typeof model!=='string'||seen.has(model))continue;
+      seen.add(model);data.push({model,label:x.displayName??model,isDefault:x.isDefault===true,
+        defaultEffort:x.defaultReasoningEffort??null,
+        efforts:(x.supportedReasoningEfforts??[]).map(y=>y.reasoningEffort).filter(y=>typeof y==='string')});
+    }
+    if(cursor&&cursor===page.nextCursor)break;
+    cursor=page.nextCursor;
+  }while(cursor);
+  return data;
+}
+
 export class CodexRunner {
-  constructor(state,{binary=process.env.WU_CODEX??'codex',args=[],turnTimeout=180000}={}){
-    this.state=state;this.binary=binary;this.args=args;this.turnTimeout=turnTimeout;this.active=new Set;
+  constructor(state,{binary=process.env.WU_CODEX??'codex',args=[]}={}){
+    this.state=state;this.binary=binary;this.args=args;this.active=new Set;
   }
   async inspect(){
     const rpc=new RPC(this.binary,'player',this.args);this.active.add(rpc);
@@ -73,13 +90,24 @@ export class CodexRunner {
       return {ready:a?.account?.type==='chatgpt',mode:a?.account?.type??'signed-out'};
     }finally{rpc.close();this.active.delete(rpc);}
   }
+  async models(){
+    const rpc=new RPC(this.binary,'player',this.args);this.active.add(rpc);
+    try{
+      await rpc.init();
+      const a=await rpc.call('account/read',{refreshToken:false});
+      if(a?.account?.type!=='chatgpt')throw new Fault('CODEX_LOGIN','Sign in to Codex with your ChatGPT account to list models.',503);
+      const {config}=await rpc.call('config/read',{includeLayers:false});
+      const data=await catalog(rpc);
+      return {models:data,defaultModel:config?.model??data.find(m=>m.isDefault)?.model??null};
+    }finally{rpc.close();this.active.delete(rpc);}
+  }
   saved(key){return path.join(this.state,'threads',digest(key)+'.json');}
   async reset(key){await fs.rm(this.saved(key),{force:true});}
   master(o){return this.run({...o,role:'master',persist:false});}
   actor(o){return this.run({...o,role:'actor',persist:true});}
   player(o){return this.run({...o,role:'player',persist:true});}
   close(){for(const p of this.active)p.close();}
-  async run({role,key,cwd,model,prompt,signal,persist,onTool,announce=()=>{}}){
+  async run({role,key,cwd,model,effort,prompt,signal,persist,transaction,onTool,announce=()=>{}}){
     signal?.throwIfAborted();
     const rpc=new RPC(this.binary,role,this.args);this.active.add(rpc);
     const work=new AbortController();
@@ -104,17 +132,28 @@ export class CodexRunner {
         'You are the user’s research and communications assistant. Use the available records; distinguish evidence from guesses. Do not perform actions unless directed. Relay a direct action faithfully. Do not claim to have access you do not have.':
         role==='actor'?'Speak and decide from your own standpoint. You receive only your own record and observations. Respond with your intended action or words.':
         'You maintain the current world workspace. Follow its AGENTS.md. Use shell in this workspace and write the response file as requested.';
-      let previous=persist?await readJson(this.saved(key),null):null;
-      const settings={cwd:path.resolve(cwd), approvalPolicy:'never',config:profile,developerInstructions:identity,...(model?{model}:{})};
+      const persisted=persist&&!transaction?.thread&&!transaction?.base?await readJson(this.saved(key),null):null;
+      const previous=transaction?.thread??transaction?.base??persisted;
+      const base=view?.config??{};
+      // A resumed Codex thread can retain its previous model/effort. Resolve
+      // the Codex defaults explicitly when removing a saved override.
+      const reset=previous&&(!previous.overrides&&!model||previous.overrides?.model&&!model||previous.overrides?.effort&&!effort);
+      const known=reset?await catalog(rpc):[];
+      const runModel=model??base.model??known.find(m=>m.isDefault)?.model;
+      const baseEffort=(!model||model===base.model)?base.model_reasoning_effort:null;
+      const runEffort=effort??baseEffort??known.find(m=>m.model===runModel)?.defaultEffort;
+      const settings={cwd:path.resolve(cwd),approvalPolicy:'never',config:profile,developerInstructions:identity,...(runModel?{model:runModel}:{})};
       // A resumed thread keeps its dynamic tool registrations. Verify identity via the caller's current handler.
       let response;
       if(previous?.threadId){
-        try{response=await rpc.call('thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(role!=='master'?{permissions:'world-observer'}:{})});}
+        const fork=transaction&&!transaction.thread;
+        try{response=await rpc.call(fork?'thread/fork':'thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(fork?{ephemeral:false,deferGoalContinuation:true}:{}),...(role!=='master'?{permissions:'world-observer'}:{})},null);}
         catch(e){if(!/not found|no rollout|not persisted|unknown thread/i.test(e.message))throw e;}
       }
       if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:TOOL_SCHEMAS}:{} )});
       threadId=response.thread.id;didOpen=true;
-      if(persist)await writeJson(this.saved(key),{threadId});
+      const state={threadId,overrides:{model:model??null,effort:effort??null}};
+      if(persist&&!transaction)await writeJson(this.saved(key),state);
       rpc.handler=async params=>{
         if(params.threadId!==threadId||role!=='player'||!TOOL_SCHEMAS.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
         try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
@@ -125,7 +164,6 @@ export class CodexRunner {
       let settled=false;
       let resolveTurn,rejectTurn;
       const completion=new Promise((resolve,reject)=>{resolveTurn=resolve;rejectTurn=reject;});completion.catch(()=>{});
-      const timer=setTimeout(()=>{rejectTurn(elapsed(this.turnTimeout));cancel();},this.turnTimeout);
       rpc.once('closed',e=>rejectTurn(signal?.aborted?signal.reason:e));
       rpc.on('note',({method,params:p})=>{
         if(p?.threadId&&p.threadId!==threadId)return;
@@ -133,14 +171,15 @@ export class CodexRunner {
         if(method==='item/started'&&p.item?.type==='commandExecution')announce({phase:'working',role});
         if(method==='turn/completed'&&!settled){settled=true;ended=true;resolveTurn(p.turn);}
       });
-      try{
-        const started=await rpc.call('turn/start',{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(role!=='master'?{environments:[],permissions:'world-observer'}:{})});
-        turnId=started.turn.id;
-        const finished=await completion;
-        if(finished.status!=='completed')throw new Fault('RUNNER_TURN',String(finished.error?.message??'Codex stopped before completing the turn.').slice(0,260),502);
-        return finalText;
-      }finally{clearTimeout(timer);}
-    }catch(e){if(persist&&didOpen&&role==='actor'&&!ended)await this.reset(key);throw e;}
+      const started=await rpc.call('turn/start',{threadId,input:[{type:'text',text:prompt,text_elements:[]}],
+        ...(runModel?{model:runModel}:{}),...(runEffort?{effort:runEffort}:{}),
+        ...(role!=='master'?{environments:[],permissions:'world-observer'}:{})},null);
+      turnId=started.turn.id;
+      const finished=await completion;
+      if(finished.status!=='completed')throw new Fault('RUNNER_TURN',String(finished.error?.message??'Codex stopped before completing the turn.').slice(0,260),502);
+      if(transaction)transaction.thread=state;
+      return finalText;
+    }catch(e){if(!transaction&&persist&&didOpen&&role==='actor'&&!ended)await this.reset(key);throw e;}
     finally{work.abort(new Fault('CANCELLED','The owning Codex turn stopped.',499));signal?.removeEventListener('abort',cancel);rpc.close();this.active.delete(rpc);}
   }
 }

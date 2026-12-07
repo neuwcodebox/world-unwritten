@@ -8,16 +8,21 @@ import { z } from 'zod';
 import { check, publicError } from '../core/files.mjs';
 
 const definitions=[
- ['search','Find records available to you.',{query:z.string().min(1).max(500)}],
+ ['search','Find records available to you.',{query:z.string().min(1),offset:z.number().int().nonnegative().optional(),revision:z.string().optional(),mode:z.enum(['hybrid','text-only','text-fallback']).optional()}],
  ['open','Read a record by its ID.',{id:z.string().min(1).max(72)}],
- ['interact','Declare in natural language an action the user intends to take.',{action:z.string().min(1).max(6000)}],
+ ['interact','Declare in natural language an action the user intends to take.',{action:z.string().min(1)}],
 ];
 
-export function toolServer(invoke) {
+export function toolServer(invoke,{progressIntervalMs=10000}={}) {
   const server=new McpServer({name:'World records and communications',version:'0.1.0'});
   for(const [name, description, inputSchema] of definitions)server.registerTool(name,{description,inputSchema},async (args,extra)=>{
+    const progressToken=extra._meta?.progressToken;let tick=0;
+    const interval=progressToken===undefined?null:setInterval(()=>{
+      void extra.sendNotification({method:'notifications/progress',params:{progressToken,progress:++tick}}).catch(()=>{});
+    },progressIntervalMs);
     try{const r=await invoke(name,args,extra.signal);if(r?.isError)return r;const value=r?.structuredContent??r;return {content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value};}
     catch(e){return {isError:true,content:[{type:'text',text:JSON.stringify(publicError(e))}]};}
+    finally{clearInterval(interval);}
   });
   return server;
 }
@@ -39,7 +44,6 @@ export function mcpHttp(library) {
       const transport=new StreamableHTTPServerTransport({
         sessionIdGenerator:randomUUID,
         onsessioninitialized:newId=>sessions.set(newId,{server,transport,worldId,identity:identity.id}),
-        enableJsonResponse:true,
       });
       transport.onclose=()=>{if(transport.sessionId)sessions.delete(transport.sessionId);};
       await server.connect(transport);entry={transport};
@@ -56,7 +60,7 @@ export async function stdioBridge(url,secret) {
   const client=new Client({name:'world-unwritten-stdio',version:'0.1.0'});
   const remote=new StreamableHTTPClientTransport(endpoint,{requestInit:{headers:{authorization:'Bearer '+secret}}});
   await client.connect(remote);
-  const local=toolServer((name,args,signal)=>client.callTool({name,arguments:args},undefined,{signal}));
+  const local=toolServer((name,args,signal)=>client.callTool({name,arguments:args},undefined,{signal,resetTimeoutOnProgress:true,onprogress:()=>{}}));
   const transport=new StdioServerTransport();
   await local.connect(transport);
   process.stdin.once('end',()=>{void local.close().then(()=>remote.terminateSession()).catch(()=>{}).finally(()=>client.close());});

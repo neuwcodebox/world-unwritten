@@ -9,7 +9,7 @@ import { CodexRunner } from '../src/runner/codex.mjs';
 test('Codex connector checks sign-in, registers private world tools and resumes the same session',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-'));
   t.after(()=>fs.rm(root,{force:true,recursive:true}));
-  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))],turnTimeout:5000});
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
   t.after(()=>r.close());
   assert.deepEqual(await r.inspect(),{ready:true,mode:'chatgpt'});
   const options={cwd:root,key:'w:one',prompt:'Show me the harbour',onTool:async(name,input)=>{
@@ -20,17 +20,51 @@ test('Codex connector checks sign-in, registers private world tools and resumes 
   assert.equal(await fs.readFile(path.join(root,'result.txt'),'utf8'),'written');
 });
 
-test('a timed-out Codex turn aborts its in-flight dynamic tool work',async t=>{
+test('a waiting turn stays live and explicitly cancelling it cancels outstanding tool work',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-abort-'));
   t.after(()=>fs.rm(root,{force:true,recursive:true}));
-  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))],turnTimeout:500});
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
   t.after(()=>r.close());
-  let toolSignal,stopped=false;
-  await assert.rejects(r.player({cwd:root,key:'timeout',prompt:'Search records',onTool:async(name,args,signal)=>{
-    toolSignal=signal;
-    await new Promise(resolve=>signal?.addEventListener('abort',()=>{stopped=true;resolve();},{once:true}));
+  const controller=new AbortController();
+  let toolSignal,stopped=false,finished=false;
+  let enter;const started=new Promise(resolve=>enter=resolve);
+  const p=r.player({cwd:root,key:'long',prompt:'Search records',signal:controller.signal,onTool:async(name,args,signal)=>{
+    toolSignal=signal;enter();
+    await new Promise(resolve=>signal.addEventListener('abort',()=>{stopped=true;resolve();},{once:true}));
     return {hits:1};
-  }}),{code:'RUNNER_TIMEOUT'});
-  assert.ok(toolSignal?.aborted);
-  assert.equal(stopped,true);
+  }});
+  p.then(()=>{finished=true;},()=>{finished=true;});
+  try{
+    await started;
+    await new Promise(r=>setTimeout(r,60));
+    assert.equal(finished,false);assert.equal(toolSignal.aborted,false);
+    const reason=new Error('Stopped by user');controller.abort(reason);
+    await assert.rejects(p,e=>e===reason);
+    assert.ok(toolSignal.aborted);assert.equal(stopped,true);
+  }finally{controller.abort();}
+});
+
+test('role model and reasoning overrides reach a resumed turn and clearing them restores defaults',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-models-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
+  t.after(()=>r.close());
+  const s={cwd:root,key:'role-aware',onTool:async()=>({hits:1})};
+  const picked=await r.models();assert.equal(picked.defaultModel,'fixture-default');assert.deepEqual(picked.models[0].efforts,['medium']);
+  assert.equal(await r.player({...s,model:'fixture-alternate',effort:'xhigh',prompt:'assert settings fixture-alternate xhigh'}),'start');
+  assert.equal(await r.player({...s,model:'fixture-alternate',effort:'low',prompt:'assert settings fixture-alternate low'}),'resume');
+  assert.equal(await r.player({...s,prompt:'assert settings fixture-default medium'}),'resume');
+  assert.equal(await r.master({...s,model:'fixture-other',effort:'high',prompt:'assert settings fixture-other high'}),'start');
+});
+
+test('new actor work forks the committed conversation and subsequent work resumes only its staged fork',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-actor-fork-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
+  t.after(()=>r.close());
+  const transaction={base:{threadId:'saved-actor',overrides:{}}};
+  const opts={cwd:root,key:'actor',model:'fixture-character',effort:'high',prompt:'assert settings fixture-character high',transaction};
+  assert.equal(await r.actor(opts),'fork');assert.equal(transaction.thread.threadId,'forked-actor');
+  assert.equal(await r.actor(opts),'resume');assert.equal(transaction.base.threadId,'saved-actor');
+  await assert.rejects(fs.readFile(r.saved('actor')),{code:'ENOENT'});
 });

@@ -1,4 +1,5 @@
 const el=id=>document.getElementById(id);
+let catalog=null;
 const state={owner:location.hash.slice(1)||sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],events:[],job:null,identityNames:[]};
 if(location.hash){sessionStorage.setItem('wu-owner',state.owner);history.replaceState(null,'',location.pathname);}
 let remembered={}, saveSelection=Promise.resolve();
@@ -50,24 +51,47 @@ function renderResult(tool,r) {
   if(r.error){bubble(r.message);return;}
   if(tool==='chat'){bubble(r.text);return;}
   if(tool==='search'){
+    if(r.warning)bubble(r.warning);
     if(!r.results.length){bubble('No records found.');return;}
-    for(const item of r.results)bubble(documentCard(item,true));return;
+    for(const item of r.results)bubble(documentCard(item,true));
+    if(r.nextOffset!==undefined)bubble(button('More records',()=>invoke('search',{query:r.query,offset:r.nextOffset,revision:r.revision,mode:r.mode})));return;
   }
   if(tool==='open'&&r.id){bubble(documentCard(r));return;}
   if(tool==='interact'){bubble(r.text||'No response.');for(const d of r.documents??[])bubble(documentCard(d,true));return;}
+}
+function historyRows(page){
+  return [...page.chat.map(row=>({...row,kind:'chat'})),...page.events.map(row=>({...row,kind:'event'}))].sort((a,b)=>a.at.localeCompare(b.at));
+}
+function renderHistoryRow(row){
+  if(row.kind==='chat')bubble(row.text,row.role);
+  else if(row.result)renderResult(row.tool,row.result);
+}
+function insertOlderButton(before){
+  if(before?.events==null&&before?.chat==null)return;
+  const feed=el('feed'), selected={world:state.world,sid:state.sid,identity:state.identity};
+  const b=button('Load earlier activity',async()=>{
+    b.disabled=true;
+    try{
+      const h=await api('/api/worlds/'+selected.world+'/history',{sid:selected.sid,identity:selected.identity,before});
+      if(selected.sid!==state.sid||selected.world!==state.world)return;
+      b.remove();const saved=[...feed.childNodes], scroll=feed.scrollTop, height=feed.scrollHeight;
+      clear(feed);
+      for(const row of historyRows(h))renderHistoryRow(row);
+      feed.append(...saved);insertOlderButton(h.before);
+      feed.scrollTop=scroll+feed.scrollHeight-height;
+    }finally{b.disabled=false;}
+  });
+  feed.prepend(b);
 }
 async function readHistory(redraw=false){
   if(!state.sid)return;
   const h=await api(endpoint('/history'),{sid:state.sid,identity:state.identity});
   trace(h.events);
   if(redraw){
-    clear(el('feed'));
-    const seen=[...h.chat.map(x=>({...x,kind:'chat'})),...h.events.map(x=>({...x,kind:'event'}))].sort((a,b)=>a.at.localeCompare(b.at));
-    if(!seen.length)bubble('Look up a record or ask your assistant where to begin.','empty');
-    for(const row of seen){
-      if(row.kind==='chat'){bubble(row.text,row.role);continue;}
-      if(row.result)renderResult(row.tool,row.result);
-    }
+    clear(el('feed'));const rows=historyRows(h);
+    if(!rows.length)bubble('Look up a record or ask your assistant where to begin.','empty');
+    for(const row of rows)renderHistoryRow(row);
+    insertOlderButton(h.before);
   }
 }
 async function loadSessions(preferred){
@@ -81,7 +105,7 @@ async function selectWorld(worldId,saved){
   state.world=worldId;
   const [world,identities]=await Promise.all([api(endpoint()),api(endpoint('/identities'))]);
   state.identityNames=identities;el('world-title').textContent=world.title;
-  el('set-model').elements.model.value=world.model??'';
+  showAgents(world.agents);
   state.identity=identities.find(i=>i.id===saved?.identity)?.id??identities[0].id;
   clear(el('identity'));for(const i of identities)el('identity').append(option(i.id,i.label));
   el('identity').value=state.identity;
@@ -136,6 +160,38 @@ el('composer').onsubmit=pipe(async()=>{const input=el('input');const v=input.val
 el('input').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el('composer').requestSubmit();}};
 el('stop').onclick=pipe(()=>state.job&&api('/api/jobs/'+state.job+'/cancel',{}));
 for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{if(!state.job)return;await api('/api/jobs/'+state.job+'/approve',{allowed});el('approval').hidden=true;});
+const roleFields=['master','player'];
+const defaultEfforts=['none','minimal','low','medium','high','xhigh'];
+function showAgents(agents){
+  const fields=el('set-agents').elements;
+  for(const role of roleFields){fields[role+'Model'].value=agents?.[role]?.model??'';fields[role+'Effort'].value=agents?.[role]?.effort??'';}
+  efforts();
+}
+function efforts(){
+  for(const role of roleFields){
+    const model=el('set-agents').elements[role+'Model'].value.trim()||catalog?.defaultModel;
+    const row=catalog?.models.find(m=>m.model===model), list=el(role+'-efforts');
+    clear(list);
+    for(const v of row?.efforts??defaultEfforts)list.append(option(v,v));
+  }
+}
+for(const role of roleFields)el('set-agents').elements[role+'Model'].addEventListener('input',efforts);
+el('model-catalog').onclick=pipe(async()=>{
+  el('doctor-output').textContent='Loading available models…';
+  try{
+    catalog=await api('/api/models');const list=el('models');clear(list);
+    for(const m of catalog.models)list.append(option(m.model,m.label));
+    efforts();
+    el('doctor-output').textContent=catalog.defaultModel?'Codex default: '+catalog.defaultModel:'Model list loaded.';
+  }catch(e){el('doctor-output').textContent=e.message;}
+});
+el('set-agents').onsubmit=pipe(async e=>{
+  const data=new FormData(e.currentTarget), fields=Object.fromEntries(roleFields.map(role=>[role,{
+    model:data.get(role+'Model').trim()||null,effort:data.get(role+'Effort').trim()||null,
+  }]));
+  const {agents}=await api(endpoint('/agents'),fields);
+  showAgents(agents);el('settings-status').textContent='Saved. Applies to the next request.';
+});
 async function refreshSettings(){
   if(!state.world)return;
   const roles=await api(endpoint('/roles'));el('roles-list').textContent='Available roles: '+roles.map(r=>r.id+' ('+r.label+')').join(', ');
@@ -144,7 +200,6 @@ el('settings').onclick=pipe(async()=>{if(!state.world){message('Open a world bef
 el('close-settings').onclick=()=>el('settings-dialog').close();
 el('doctor').onclick=pipe(async()=>{const r=await api('/api/runner');el('doctor-output').textContent=r.ready?'Codex is signed in with ChatGPT.':'Sign in using Codex before using the assistant.';el('runner-status').textContent=el('doctor-output').textContent;});
 const settingsForms={
-  'set-model':['model',d=>({model:d.model||null})],
   'new-role':['roles',d=>d],
   'new-identity':['identities',d=>({...d,roles:d.roles.split(',').map(x=>x.trim()).filter(Boolean)})],
   'edit-roles':['identity-roles',d=>({...d,roles:d.roles.split(',').map(x=>x.trim()).filter(Boolean)})],

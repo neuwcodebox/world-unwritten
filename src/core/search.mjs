@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { check, digest, id, Fault, readJson, writeJson } from './files.mjs';
+import { abortable, check, digest, id, Fault, readJson, writeJson } from './files.mjs';
 
 export const norm = s => s.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
 const lexical = s => {
@@ -33,6 +33,11 @@ export async function docsAt(root, files) {
 export const canRead = (doc, identity) => doc.access.some(a=>a==='public'||a===`identity:${identity.id}`||identity.roles.includes(a.slice(5))&&a.startsWith('role:'));
 const snippet = body => body.replace(/\s+/g,' ').slice(0,230);
 export const describe = (doc, full=false) => ({id:doc.id,title:doc.title,source:doc.source,date:doc.date,type:doc.type,version:doc.version,...(full?{body:doc.body}:{snippet:snippet(doc.body)})});
+
+export function hasConfidentTextMatch(docs, query){
+  const q=norm(query);
+  return docs.some(d=>[d.title,...d.aliases].some(t=>norm(t).includes(q))||norm(d.body).includes(q));
+}
 
 export function fullText(docs, query) {
   const q=norm(query), terms=[...new Set(lexical(q))];
@@ -80,37 +85,51 @@ export class Embedder {
   }
 }
 
-export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnly = false, limit = 8, explain = false}={}) {
-  check(typeof query==='string'&&query.trim().length>0&&query.length<=500,'BAD_QUERY','Search query must contain 1–500 characters.');
+export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnly = false, limit = 8, offset = 0, explain = false, signal}={}) {
+  check(typeof query==='string'&&query.trim().length>0,'BAD_QUERY','Enter a search query.');
+  signal?.throwIfAborted();
   const eligible=docs.filter(d=>canRead(d,identity));
   const a=fullText(eligible,query);
   const ranks=new Map;
   function add(order,key) {
-    order.slice(0,60).forEach(({doc,score,exact},i)=>{
+    order.forEach(({doc,score,exact},i)=>{
       const row=ranks.get(doc.id)??{doc,fusion:0,exact:false};
       row.fusion+=1/(60+i+1);row.exact||=Boolean(exact);row[key]={rank:i+1,score:Number(score.toFixed(6))};ranks.set(doc.id,row);
     });
   }
   add(a,'text');
   let mode='hybrid';
-  if(eligible.length&&!lexicalOnly){
-    check(embedder,'EMBEDDINGS_UNAVAILABLE','A local embedding model is required for hybrid search.',503);
-    const embeddings=async (key,input)=>{
-      const file=cache?path.join(cache,'vectors',digest(embedder.key+'\0'+key)+'.json'):null;
-      if(file){const vector=await readJson(file,null);if(Array.isArray(vector)&&vector.length&&vector.every(Number.isFinite))return vector;}
-      const v=await embedder.embed(input);
-      if(file)await writeJson(file,v);
-      return v;
-    };
-    const q=await embeddings('query:'+norm(query),'query: '+norm(query));
-    const b=[];
-    for(const doc of eligible){
-      const v=await embeddings('doc:'+doc.version,'passage: '+[doc.title,...doc.aliases,doc.body].join('\n').slice(0,8000));
-      if(v.length===q.length){const score=cosine(q,v);if(score>=.70)b.push({doc,score});}
+  if(eligible.length&&!lexicalOnly&&embedder){
+    try{
+      const embeddings=async (key,input)=>{
+        signal?.throwIfAborted();
+        const file=cache?path.join(cache,'vectors',digest(embedder.key+'\0'+key)+'.json'):null;
+        if(file){
+          const vector=await readJson(file,null).catch(e=>{if(e instanceof SyntaxError)return null;throw e;});
+          if(Array.isArray(vector)&&vector.length&&vector.every(Number.isFinite))return vector;
+        }
+        const v=await abortable(()=>embedder.embed(input),signal);
+        signal?.throwIfAborted();
+        if(file)await writeJson(file,v);
+        return v;
+      };
+      const q=await embeddings('query:'+norm(query),'query: '+norm(query));
+      const b=[];
+      for(const doc of eligible){
+        const v=await embeddings('doc:'+doc.version,'passage: '+[doc.title,...doc.aliases,doc.body].join('\n').slice(0,8000));
+        if(v.length===q.length){const score=cosine(q,v);if(score>=.70)b.push({doc,score});}
+      }
+      b.sort((x,y)=>y.score-x.score||ord(x.doc.id,y.doc.id));
+      add(b,'semantic');
+    }catch(e){
+      signal?.throwIfAborted();
+      mode='text-fallback';
     }
-    b.sort((x,y)=>y.score-x.score||ord(x.doc.id,y.doc.id));
-    add(b,'semantic');
-  } else if(lexicalOnly)mode='text-only';
-  const results=[...ranks.values()].sort((a,b)=>Number(b.exact)-Number(a.exact)||b.fusion-a.fusion||ord(a.doc.id,b.doc.id)).slice(0,limit).map(r=>({...describe(r.doc),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
-  return {query,mode,results};
+  }else if(lexicalOnly)mode='text-only';
+  else if(!embedder)mode='text-fallback';
+  signal?.throwIfAborted();
+  const ranked=[...ranks.values()].sort((a,b)=>Number(b.exact)-Number(a.exact)||b.fusion-a.fusion||ord(a.doc.id,b.doc.id));
+  const results=ranked.slice(offset,offset+limit).map(r=>({...describe(r.doc),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
+  return {query,mode,results,...(mode==='text-fallback'?{warning:'Semantic search is unavailable. Showing text matches.'}:{}),
+    ...(ranked.length>offset+limit?{nextOffset:offset+limit}:{})};
 }

@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { toolServer } from '../src/transport/mcp.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Library } from '../src/core/world.mjs';
@@ -216,4 +218,116 @@ test('private replies use registered player identities, never actor IDs as an AC
   assert.equal((await w.invoke('visitor',sid,'open',{id:'private-reply'})).body,'An observed answer.');
   const other=await w.newSession('outsider');
   await assert.rejects(w.invoke('outsider',other,'open',{id:'private-reply'}),{code:'NOT_FOUND'});
+});
+
+test('role settings migrate legacy worlds and reach the right AI independently',async t=>{
+  const calls=[];
+  const runner={async player(o){calls.push(['player',o.model,o.effort]);return 'ready';},
+    async master(o){
+      calls.push(['master',o.model,o.effort]);const f=path.join(o.cwd,'exchange','actor-results.json');
+      const stage=await fs.readFile(f,'utf8').catch(()=>null);
+      await writeJson(path.join(o.cwd,'exchange/result.json'),stage?{status:'done',text:'Answer.',refs:[]}:{status:'actors',calls:[{actor:'sandglass',stimulus:'Answer please.'}]});
+    },async actor(o){calls.push(['actor',o.model,o.effort]);return 'Answer.';}};
+  const {lib,w,sid}=await harness(t,runner);const meta=await w.meta();
+  await w.setModel('legacy-model');
+  assert.deepEqual((await w.meta()).agents,{master:{model:'legacy-model',effort:null},player:{model:'legacy-model',effort:null}});
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const api=async(route,data)=>{
+    const r=await fetch(app.origin+route,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+    return {status:r.status,data:await r.json()};
+  };
+  const world='/api/worlds/'+meta.id;
+  assert.equal((await api(world+'/agents',{master:{},player:{effort:'bad value'}})).status,400);
+  const roles={master:{model:'master-model',effort:'high'},player:{model:'player-model',effort:'low'}};
+  assert.deepEqual((await api(world+'/agents',roles)).data.agents,roles);
+  assert.deepEqual((await api(world)).data.agents,roles);
+  const {data:{job}}=await api(world+'/invoke',{sid,identity:'visitor',tool:'chat',input:'Hello'});
+  for(let i=0;i<60;i++){if((await api('/api/jobs/'+job)).data.result)break;await new Promise(r=>setTimeout(r,8));}
+  await w.invoke('visitor',sid,'interact',{action:'Ask Sandglass.'});
+  assert.deepEqual(calls,[['player','player-model','low'],['master','master-model','high'],['actor','master-model','high'],['master','master-model','high']]);
+  await api(world+'/agents',{master:{},player:{}});
+  assert.deepEqual((await new Library(lib.root,runner).get(meta.id).then(x=>x.meta())).agents,{master:{model:null,effort:null},player:{model:null,effort:null}});
+});
+
+test('actor conversations can have more than four actors and five rounds; repeat without progress stops',async t=>{
+  let long=true,round=0,reactions=0;
+  const runner={async master({cwd}){
+    const f=path.join(cwd,'exchange','result.json');round++;
+    if(long&&round===8)return writeJson(f,{status:'done',text:'All replies.',refs:[]});
+    if(long&&round===1){
+      for(let i=0;i<5;i++){const dir=path.join(cwd,'actors','traveller-'+i);await fs.mkdir(dir);await fs.writeFile(path.join(dir,'index.md'),'A traveller.');}
+    }
+    const calls=long&&round===1?Array.from({length:5},(_,i)=>({actor:'traveller-'+i,stimulus:'First question.'})):[{actor:'sandglass',stimulus:long?'Follow up '+round:'Repeated request'}];
+    await writeJson(f,{status:'actors',calls});
+  },async actor(){reactions++;return 'Reply.';}};
+  const {w,sid}=await harness(t,runner);
+  assert.equal((await w.invoke('visitor',sid,'interact',{action:'Ask around.'})).text,'All replies.');
+  assert.equal(round,8);assert.equal(reactions,11);
+  long=false;round=0;reactions=0;const before=(await w.meta()).head;
+  await assert.rejects(w.invoke('visitor',sid,'interact',{action:'Ask once.'}),{code:'MASTER_STALLED'});
+  assert.equal(reactions,1);assert.equal((await w.meta()).head,before);
+});
+
+test('failed draft keeps the last committed actor session checkpoint',async t=>{
+  let finish='done',sessions=0;const seen=[];
+  const runner={async master({cwd}){
+    const last=await fs.readFile(path.join(cwd,'exchange/actor-results.json'),'utf8').catch(()=>null);
+    await writeJson(path.join(cwd,'exchange/result.json'),last?{status:finish,text:'Reply',refs:[]}:{status:'actors',calls:[{actor:'sandglass',stimulus:'What did you see?'}]});
+  },async actor({transaction}){seen.push(transaction.base?.threadId??null);transaction.thread={threadId:'test-'+(++sessions)};return 'A light.';}};
+  const {w,sid}=await harness(t,runner);
+  await w.invoke('visitor',sid,'interact',{action:'Ask once.'});finish='blocked';
+  await w.invoke('visitor',sid,'interact',{action:'Try again.'});finish='done';
+  await w.invoke('visitor',sid,'interact',{action:'Follow up.'});
+  assert.deepEqual(seen,[null,'test-1','test-1']);assert.equal((await w.meta()).actorThreads.sandglass.threadId,'test-3');
+});
+
+test('published reads, settings and permission changes do not wait for a running draft',async t=>{
+  let entering,release;const began=new Promise(r=>entering=r),gate=new Promise(r=>release=r);
+  const runner={async master({cwd}){entering();await gate;await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'Reply',refs:[]});}};
+  const {w,sid}=await harness(t,runner);
+  const busy=w.invoke('visitor',sid,'interact',{action:'Ask around.'});
+  try{
+    await began;assert.equal((await w.invoke('visitor',sid,'open',{id:'harbour-log'})).id,'harbour-log');
+    await w.setAgents({master:{model:'new-model'},player:{}});
+    await w.setIdentityRoles('visitor',['archive']);
+  }finally{release();}
+  await assert.rejects(busy,{code:'ACCESS_CHANGED'});
+  assert.equal((await w.meta()).agents.master.model,'new-model');
+});
+
+test('offline embeddings keep text results, pagination continues and cancellation stays immediate',async()=>{
+  const all=Array.from({length:12},(_,i)=>docs('d-'+i,'Port Record '+i,'Harbour register'));
+  const who={id:'visitor',roles:[]};
+  const embedder={key:'offline',embed:async()=>{throw Error('offline');}};
+  const first=await hybrid(all,who,'Harbour register',{embedder});
+  assert.equal(first.mode,'text-fallback');assert.equal(first.nextOffset,8);assert.ok(first.warning);
+  const second=await hybrid(all,who,'Harbour register',{embedder,offset:first.nextOffset});
+  assert.equal(new Set([...first.results,...second.results].map(d=>d.id)).size,12);
+  const control=new AbortController(), reason=new Error('Cancelled');
+  const work=hybrid(all,who,'Harbour register',{embedder:{key:'wait',embed:()=>new Promise(()=>{})},signal:control.signal});
+  control.abort(reason);
+  await assert.rejects(work,e=>e===reason);
+});
+
+test('older tool records are available instead of being silently clipped',async t=>{
+  const {w,sid}=await harness(t);
+  for(let n=0;n<105;n++)await w.recordChat('visitor',sid,{role:'user',text:'Line '+n});
+  const newest=await w.eventPage(sid,'visitor','chat');
+  assert.equal(newest.rows.length,100);assert.equal(newest.before,5);
+  const oldest=await w.eventPage(sid,'visitor','chat',newest.before);
+  assert.equal(oldest.rows[0].text,'Line 0');assert.equal(oldest.before,null);
+});
+
+test('active MCP calls keep the client alive past its idle deadline',async()=>{
+  const [left,right]=InMemoryTransport.createLinkedPair();
+  const server=toolServer(async()=>{await new Promise(r=>setTimeout(r,270));return {status:'done'};},{progressIntervalMs:20});
+  const client=new Client({name:'slow-progress',version:'1.0.0'});
+  try{
+    await server.connect(left);await client.connect(right);
+    let updates=0;
+    const result=await client.callTool({name:'interact',arguments:{action:'Ask around.'}},undefined,{
+      timeout:160,resetTimeoutOnProgress:true,onprogress:()=>updates++,
+    });
+    assert.equal(result.structuredContent.status,'done');assert.ok(updates>=3);
+  }finally{await client.close();await server.close();}
 });

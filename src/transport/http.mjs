@@ -47,18 +47,18 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
     void (async()=>{
       try{
         if(kind==='chat'){
-          check(typeof input==='string'&&input.trim()&&input.length<=10000,'BAD_REQUEST','Enter a message of up to 10,000 characters.');
+          check(typeof input==='string'&&input.trim(),'BAD_REQUEST','Enter a message.');
           const player=await world.identity(identity);
           const meta=await world.meta();
           const cwd=world.file(`role-sessions/player/${sid}`);await fs.mkdir(cwd,{recursive:true});
           await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
           await world.recordChat(identity,sid,{role:'user',text:input});
-          const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,model:meta.model,signal:job.controller.signal,
+          const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:job.controller.signal,
             announce:({phase})=>{if(!job.pending)job.phase=phase;},
             prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
             onTool:async (tool,args,signal=job.controller.signal)=>{
               if(tool==='interact'){
-                check(typeof args?.action==='string'&&args.action.length<=6000,'BAD_ACTION','Invalid action.');
+                check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Invalid action.');
                 const ok=await serveApprove(job,args.action,signal);
                 if(!ok)return {status:'declined',message:'The user declined this fictional action in the World Unwritten approval dialog. Nothing was changed.'};
               }
@@ -104,6 +104,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           return json(res,200,current);
         }
       }
+      if(resource==='models'&&method==='GET')return json(res,200,await runner.models());
       if(resource==='runner'&&method==='GET')return json(res,200,await runner.inspect());
       if(resource==='jobs'&&w){
         const j=jobs.get(w);check(j,'NOT_FOUND','Task not found.',404);
@@ -117,7 +118,8 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
       }
       if(resource==='worlds'&&w){
         const world=await library.get(w);
-        if(!verb&&method==='GET')return json(res,200,await world.meta());
+        if(!verb&&method==='GET'){const {actorThreads,...meta}=await world.meta();return json(res,200,meta);}
+        if(verb==='agents'&&method==='POST')return json(res,200,await world.setAgents(data));
         if(verb==='model'&&method==='POST')return json(res,200,await world.setModel(data.model??null));
         if(verb==='roles'&&method==='GET')return json(res,200,await world.roles());
         if(verb==='roles'&&method==='POST')return json(res,201,await world.addRole(data));
@@ -129,7 +131,11 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
         if(verb==='sessions'&&method==='GET')return json(res,200,await world.sessions(new URL(req.url,origin).searchParams.get('identity')));
         if(verb==='sessions'&&method==='POST')return json(res,201,{sid:await world.newSession(data.identity)});
         if(verb==='history'&&method==='POST'){
-          const [events,chat]=await Promise.all([world.events(data.sid,data.identity),world.events(data.sid,data.identity,'chat')]);return json(res,200,{events,chat});
+          const [events,chat]=await Promise.all([
+            world.eventPage(data.sid,data.identity,'events',data.before?.events===null?0:data.before?.events),
+            world.eventPage(data.sid,data.identity,'chat',data.before?.chat===null?0:data.before?.chat),
+          ]);
+          return json(res,200,{events:events.rows,chat:chat.rows,before:{events:events.before,chat:chat.before}});
         }
         if(verb==='invoke'&&method==='POST'){
           check(['search','open','interact','chat'].includes(data.tool),'NO_TOOL','Unknown action.');

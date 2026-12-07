@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createReadStream } from 'node:fs';
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 
 export const digest = text => createHash('sha256').update(text).digest('hex');
@@ -24,7 +25,7 @@ export async function readJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file,'utf8')); }
   catch(e) { if (e.code === 'ENOENT' && arguments.length > 1) return fallback; throw e; }
 }
-export async function manifest(root, { max = 5000, maxBytes = 1_000_000 } = {}) {
+export async function manifest(root) {
   const out = [];
   async function walk(dir) {
     for (const e of (await fs.readdir(dir, { withFileTypes:true })).sort((a,b)=>a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
@@ -33,8 +34,9 @@ export async function manifest(root, { max = 5000, maxBytes = 1_000_000 } = {}) 
       if (e.isDirectory()) { check(!e.name.startsWith('.'), 'INVALID_WORKSPACE', 'Hidden workspace directories are not supported.'); await walk(full); }
       else {
         const st = await fs.lstat(full);
-        check(st.isFile() && st.nlink === 1 && st.size <= maxBytes && out.length < max, 'INVALID_WORKSPACE', 'Unsupported file, or workspace limit reached.');
-        out.push({ path: path.relative(root,full).split(path.sep).join('/'), hash:digest(await fs.readFile(full)) });
+        check(st.isFile() && st.nlink === 1, 'INVALID_WORKSPACE', 'Unsupported or linked workspace file.');
+        const hash=createHash('sha256');for await(const chunk of createReadStream(full))hash.update(chunk);
+        out.push({ path: path.relative(root,full).split(path.sep).join('/'), hash:hash.digest('hex') });
       }
     }
   }
@@ -45,9 +47,23 @@ export async function append(file, obj) {
   await fs.mkdir(path.dirname(file), { recursive:true });
   await fs.appendFile(file, JSON.stringify(obj)+'\n', {mode:0o600});
 }
-export async function history(file, count = 32) {
-  try { return (await fs.readFile(file,'utf8')).trim().split('\n').filter(Boolean).slice(-count).map(l=>JSON.parse(l)); }
-  catch(e) { if(e.code==='ENOENT') return []; throw e; }
+export async function historyPage(file, count=100, before=Infinity) {
+  try {
+    const lines=(await fs.readFile(file,'utf8')).trim().split('\n').filter(Boolean);
+    const end=Math.min(before,lines.length), start=Math.max(0,end-count);
+    return {rows:lines.slice(start,end).map(l=>JSON.parse(l)),before:start||null};
+  }catch(e){if(e.code==='ENOENT')return {rows:[],before:null};throw e;}
+}
+export async function history(file,count=32){
+  return (await historyPage(file,count)).rows;
+}
+export async function abortable(work,signal){
+  if(!signal)return work();
+  signal.throwIfAborted();
+  let cancel;
+  const stop=new Promise((_,reject)=>{cancel=()=>reject(signal.reason);signal.addEventListener('abort',cancel,{once:true});});
+  try{return await Promise.race([Promise.resolve().then(work),stop]);}
+  finally{signal.removeEventListener('abort',cancel);}
 }
 export const publicError = e => ({error:e.code ?? 'INTERNAL',message:e instanceof Fault ? e.message : 'Unexpected local runtime error.'});
 export function withQueue() {
