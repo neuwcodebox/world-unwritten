@@ -11,7 +11,7 @@
 
 ## Deliberate boundaries
 
-- Codex connection and metadata calls still have a responsiveness deadline; no wall-clock deadline is applied to turn processing. Upstream provider or independent client limits can still apply.
+- The initial transport handshake and metadata lookups retain a responsiveness deadline; starting, resuming, forking, or running an AI conversation has no app deadline. Upstream provider or independent client limits can still apply.
 - Authorization, explicit action approval, unguessable owner keys, regular-file validation, and atomic publication remain enforced. Session and request quotas protect the local service; they do not cut off work already accepted. The owner HTTP JSON body is limited to 250,000 bytes; larger world materials can live in Markdown files.
 - The local embedding model has a finite input context: vectors represent the title, aliases and opening text, while lexical search uses the entire document. The provider ultimately decides how much context a model can take.
 - Cancel after a publish is already committed does not undo that publication; cancel before it prevents promotion. Repeated-operation detection and an actual engine error are distinct from a time cap.

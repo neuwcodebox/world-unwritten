@@ -150,7 +150,7 @@ export class CodexRunner {
         try{response=await rpc.call(fork?'thread/fork':'thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(fork?{ephemeral:false,deferGoalContinuation:true}:{}),...(role!=='master'?{permissions:'world-observer'}:{})},null);}
         catch(e){if(!/not found|no rollout|not persisted|unknown thread/i.test(e.message))throw e;}
       }
-      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:TOOL_SCHEMAS}:{} )});
+      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:TOOL_SCHEMAS}:{} )},null);
       threadId=response.thread.id;didOpen=true;
       const state={threadId,overrides:{model:model??null,effort:effort??null}};
       if(persist&&!transaction)await writeJson(this.saved(key),state);
