@@ -98,38 +98,39 @@ export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnl
     });
   }
   add(a,'text');
-  let mode='hybrid';
-  if(eligible.length&&!lexicalOnly&&embedder){
-    try{
-      const embeddings=async (key,input)=>{
-        signal?.throwIfAborted();
-        const file=cache?path.join(cache,'vectors',digest(embedder.key+'\0'+key)+'.json'):null;
-        if(file){
-          const vector=await readJson(file,null).catch(e=>{if(e instanceof SyntaxError)return null;throw e;});
-          if(Array.isArray(vector)&&vector.length&&vector.every(Number.isFinite))return vector;
-        }
-        const v=await abortable(()=>embedder.embed(input),signal);
-        signal?.throwIfAborted();
-        if(file)await writeJson(file,v);
-        return v;
-      };
-      const q=await embeddings('query:'+norm(query),'query: '+norm(query));
-      const b=[];
-      for(const doc of eligible){
-        const v=await embeddings('doc:'+doc.version,'passage: '+[doc.title,...doc.aliases,doc.body].join('\n').slice(0,8000));
-        if(v.length===q.length){const score=cosine(q,v);if(score>=.70)b.push({doc,score});}
-      }
-      b.sort((x,y)=>y.score-x.score||ord(x.doc.id,y.doc.id));
-      add(b,'semantic');
-    }catch(e){
+  const mode=lexicalOnly?'text-only':'hybrid';
+  if(eligible.length&&!lexicalOnly){
+    check(embedder,'EMBEDDINGS_UNAVAILABLE','The semantic search model is unavailable.',503);
+    const embeddings=async (key,input)=>{
       signal?.throwIfAborted();
-      mode='text-fallback';
+      const file=cache?path.join(cache,'vectors',digest(embedder.key+'\0'+key)+'.json'):null;
+      if(file){
+        const vector=await readJson(file,null).catch(e=>{if(e instanceof SyntaxError)return null;throw e;});
+        if(Array.isArray(vector)&&vector.length&&vector.every(Number.isFinite))return vector;
+      }
+      const v=await abortable(()=>embedder.embed(input),signal).catch(e=>{
+        signal?.throwIfAborted();
+        if(e instanceof Fault)throw e;
+        throw new Fault('EMBEDDINGS_UNAVAILABLE','The semantic search model could not run. Search was not performed.',503);
+      });
+      signal?.throwIfAborted();
+      check(Array.isArray(v)&&v.length&&v.every(Number.isFinite),'EMBEDDINGS_UNAVAILABLE','The semantic search model returned an invalid vector.',503);
+      if(file)await writeJson(file,v);
+      return v;
+    };
+    const q=await embeddings('query:'+norm(query),'query: '+norm(query));
+    const b=[];
+    for(const doc of eligible){
+      const v=await embeddings('doc:'+doc.version,'passage: '+[doc.title,...doc.aliases,doc.body].join('\n').slice(0,8000));
+      check(v.length===q.length,'EMBEDDINGS_UNAVAILABLE','Semantic search vectors are incompatible. Search was not performed.',503);
+      const score=cosine(q,v);if(score>=.70)b.push({doc,score});
     }
-  }else if(lexicalOnly)mode='text-only';
-  else if(!embedder)mode='text-fallback';
+    b.sort((x,y)=>y.score-x.score||ord(x.doc.id,y.doc.id));
+    add(b,'semantic');
+  }
   signal?.throwIfAborted();
   const ranked=[...ranks.values()].sort((a,b)=>Number(b.exact)-Number(a.exact)||b.fusion-a.fusion||ord(a.doc.id,b.doc.id));
   const results=ranked.slice(offset,offset+limit).map(r=>({...describe(r.doc),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
-  return {query,mode,results,...(mode==='text-fallback'?{warning:'Semantic search is unavailable. Showing text matches.'}:{}),
+  return {query,mode,results,
     ...(ranked.length>offset+limit?{nextOffset:offset+limit}:{})};
 }

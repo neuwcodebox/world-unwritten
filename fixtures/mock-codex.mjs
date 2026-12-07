@@ -29,6 +29,7 @@ createInterface({input:process.stdin}).on('line',s=>{
       assert.equal(p.sandbox,'workspace-write');assert.equal(p.ephemeral,true);
       fs.writeFileSync(path.join(p.cwd,'result.txt'),'written');
     }
+    if(p.threadId==='gone'){send({id,error:{message:'thread not found'}});return;}
     if(method==='thread/fork'){assert.equal(observe,true);assert.equal(p.threadId,'saved-actor');threadId='forked-actor';}
     else threadId=p.threadId??'thread';
     playerTools=Boolean(p.dynamicTools)||Boolean(p.threadId==='thread'&&observe);
@@ -38,6 +39,15 @@ createInterface({input:process.stdin}).on('line',s=>{
     const probe=p.input[0].text.match(/^assert settings (\S+) (\S+)$/);
     if(probe){assert.equal(p.model,probe[1]);assert.equal(p.effort,probe[2]);}
     reply({turn:{id:'turn'}});
+    if(p.input[0].text==='retry then stop'){
+      send({method:'error',params:{threadId,turnId:'turn',willRetry:true,error:{message:'Network retry'}}});
+      setTimeout(()=>send({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'interrupted'}}}),70);
+      return;
+    }
+    if(p.input[0].text==='terminal failure'){
+      send({method:'error',params:{threadId,turnId:'turn',willRetry:false,error:{message:'Model unavailable'}}});
+      return;
+    }
     if(playerTools){
       dynamicToolPending=true;send({method:'item/tool/call',id:'tool',params:{threadId,turnId:'turn',tool:'search',arguments:{query:'harbour'}}});
     }else finish();

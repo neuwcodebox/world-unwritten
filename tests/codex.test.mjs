@@ -68,3 +68,24 @@ test('new actor work forks the committed conversation and subsequent work resume
   assert.equal(await r.actor(opts),'resume');assert.equal(transaction.base.threadId,'saved-actor');
   await assert.rejects(fs.readFile(r.saved('actor')),{code:'ENOENT'});
 });
+
+test('provider retry, confirmed interruption, and terminal failure are different signals',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-status-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
+  t.after(()=>r.close());
+  const phases=[];
+  await assert.rejects(r.master({key:'status',cwd:root,prompt:'retry then stop',announce:e=>phases.push(e.phase)}),{code:'RUNNER_STOPPED'});
+  assert.ok(phases.includes('retrying'));
+  await assert.rejects(r.master({key:'status',cwd:root,prompt:'terminal failure'}),{code:'RUNNER_TURN',message:'Model unavailable'});
+});
+
+test('a missing saved conversation does not silently start a different conversation',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-missing-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
+  t.after(()=>r.close());
+  const file=r.saved('missing');await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,JSON.stringify({threadId:'gone',overrides:{}}));
+  await assert.rejects(r.player({key:'missing',cwd:root,prompt:'Search records'}),{code:'SESSION_UNAVAILABLE'});
+  assert.equal(JSON.parse(await fs.readFile(file,'utf8')).threadId,'gone');
+});

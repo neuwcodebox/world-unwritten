@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { check, publicError } from '../core/files.mjs';
 
 const definitions=[
- ['search','Find records available to you.',{query:z.string().min(1),offset:z.number().int().nonnegative().optional(),revision:z.string().optional(),mode:z.enum(['hybrid','text-only','text-fallback']).optional()}],
+ ['search','Find records available to you.',{query:z.string().min(1),offset:z.number().int().nonnegative().optional(),revision:z.string().optional(),mode:z.enum(['hybrid','text-only']).optional()}],
  ['open','Read a record by its ID.',{id:z.string().min(1).max(72)}],
  ['interact','Declare in natural language an action the user intends to take.',{action:z.string().min(1)}],
 ];
@@ -16,9 +16,9 @@ const definitions=[
 export function toolServer(invoke,{progressIntervalMs=10000}={}) {
   const server=new McpServer({name:'World records and communications',version:'0.1.0'});
   for(const [name, description, inputSchema] of definitions)server.registerTool(name,{description,inputSchema},async (args,extra)=>{
-    const progressToken=extra._meta?.progressToken;let tick=0;
+    const progressToken=extra._meta?.progressToken,started=performance.now();
     const interval=progressToken===undefined?null:setInterval(()=>{
-      void extra.sendNotification({method:'notifications/progress',params:{progressToken,progress:++tick}}).catch(()=>{});
+      void extra.sendNotification({method:'notifications/progress',params:{progressToken,progress:performance.now()-started,message:'Request still open. This heartbeat measures elapsed time, not task progress.'}}).catch(()=>{});
     },progressIntervalMs);
     try{const r=await invoke(name,args,extra.signal);if(r?.isError)return r;const value=r?.structuredContent??r;return {content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value};}
     catch(e){return {isError:true,content:[{type:'text',text:JSON.stringify(publicError(e))}]};}

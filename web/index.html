@@ -13,7 +13,7 @@
     <section class="center"><nav class="tabs" aria-label="Mode"><button data-mode="chat" type="button">Assistant</button><button data-mode="search" type="button">Search records</button><button data-mode="interact" type="button">Take action</button></nav>
       <div id="feed" class="feed" aria-live="polite"></div>
       <div id="approval" hidden class="approval"><div><b>Confirm this action</b><p id="approval-text"></p></div><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Confirm</button></div></div>
-      <form id="composer"><label class="sr" for="input">Message</label><textarea id="input" rows="2" maxlength="10000" required placeholder="What would you like to investigate?"></textarea><div class="composer-footer"><span id="job-status" role="status"></span><div class="row"><button id="stop" class="quiet" hidden type="button">Stop</button><button id="send" type="submit">Send ↑</button></div></div></form>
+      <form id="composer"><label class="sr" for="input">Message</label><textarea id="input" rows="2" maxlength="10000" required placeholder="What would you like to investigate?"></textarea><div class="composer-footer"><span id="job-status" role="status"></span><div class="row"><button id="check-job" class="quiet" hidden type="button">Check status</button><button id="stop" class="quiet" hidden type="button">Stop</button><button id="send" type="submit">Send ↑</button></div></div></form>
     </section>
     <aside class="ledger"><p class="eyebrow">EXPLORATION LOG</p><div id="events"></div></aside>
   </section>

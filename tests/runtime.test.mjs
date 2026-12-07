@@ -10,7 +10,7 @@ import { toolServer } from '../src/transport/mcp.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Library } from '../src/core/world.mjs';
-import { writeJson } from '../src/core/files.mjs';
+import { Fault, writeJson } from '../src/core/files.mjs';
 import { launchHttp } from '../src/transport/http.mjs';
 import { fullText, hybrid } from '../src/core/search.mjs';
 
@@ -295,13 +295,14 @@ test('published reads, settings and permission changes do not wait for a running
   assert.equal((await w.meta()).agents.master.model,'new-model');
 });
 
-test('offline embeddings keep text results, pagination continues and cancellation stays immediate',async()=>{
+test('semantic errors are explicit, and requested text-only mode and cancellation still work',async()=>{
   const all=Array.from({length:12},(_,i)=>docs('d-'+i,'Port Record '+i,'Harbour register'));
   const who={id:'visitor',roles:[]};
   const embedder={key:'offline',embed:async()=>{throw Error('offline');}};
-  const first=await hybrid(all,who,'Harbour register',{embedder});
-  assert.equal(first.mode,'text-fallback');assert.equal(first.nextOffset,8);assert.ok(first.warning);
-  const second=await hybrid(all,who,'Harbour register',{embedder,offset:first.nextOffset});
+  await assert.rejects(hybrid(all,who,'Harbour register',{embedder}),{code:'EMBEDDINGS_UNAVAILABLE'});
+  const first=await hybrid(all,who,'Harbour register',{embedder,lexicalOnly:true});
+  assert.equal(first.mode,'text-only');assert.equal(first.nextOffset,8);
+  const second=await hybrid(all,who,'Harbour register',{embedder,lexicalOnly:true,offset:first.nextOffset});
   assert.equal(new Set([...first.results,...second.results].map(d=>d.id)).size,12);
   const control=new AbortController(), reason=new Error('Cancelled');
   const work=hybrid(all,who,'Harbour register',{embedder:{key:'wait',embed:()=>new Promise(()=>{})},signal:control.signal});
@@ -330,4 +331,42 @@ test('active MCP calls keep the client alive past its idle deadline',async()=>{
     });
     assert.equal(result.structuredContent.status,'done');assert.ok(updates>=3);
   }finally{await client.close();await server.close();}
+});
+
+test('semantic failure after expansion does not publish or quietly use another search mode',async t=>{
+  const query='Unlisted glass tax tariff';
+  const embedder={key:'explode-after-publish',embed:async text=>{if(text.includes('NEWly staged tariff example'))throw new Error('engine failed');return [1,0];}};
+  let runs=0;
+  const runner={async master({cwd}){
+    runs++;await fs.writeFile(path.join(cwd,'content/tariff.md'),txt('tariff-record',query,'NEWly staged tariff example'));
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
+  }};
+  const {w,sid}=await harness(t,runner,{lexicalOnly:false,embedder});const before=(await w.meta()).head;
+  await assert.rejects(w.invoke('visitor',sid,'search',{query}),{code:'EMBEDDINGS_UNAVAILABLE'});
+  assert.equal(runs,1);assert.equal((await w.meta()).head,before);
+  await assert.rejects(w.invoke('visitor',sid,'open',{id:'tariff-record'}),{code:'NOT_FOUND'});
+});
+
+test('live job reports observed stages, and a stopped engine is not a slow or user-cancelled turn',async t=>{
+  let enter,release;const entered=new Promise(r=>enter=r), wait=new Promise(r=>release=r);
+  const runner={async player({announce}){
+    announce({phase:'retrying',role:'player'});enter();
+    await wait;
+    throw new Fault('RUNNER_EXIT','Codex App Server exited before finishing.',503);
+  }};
+  const {lib,w,sid}=await harness(t,runner);const {id}=await w.meta();
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const api=async(route,data)=>fetch(app.origin+route,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}).then(r=>r.json());
+  const {job}=await api('/api/worlds/'+id+'/invoke',{sid,identity:'visitor',tool:'chat',input:'Search records.'});
+  try{
+    await entered;
+    const state1=await api('/api/jobs/'+job);
+    await new Promise(r=>setTimeout(r,35));
+    const state2=await api('/api/jobs/'+job);
+    assert.equal(state1.phase,'retrying');assert.equal(state2.phase,'retrying');assert.equal(state2.role,'player');
+    assert.ok(state2.activityAgeMs>state1.activityAgeMs);assert.equal(state2.result,null);
+  }finally{release();}
+  let final;
+  for(let i=0;i<50;i++){final=await api('/api/jobs/'+job);if(final.result)break;await new Promise(r=>setTimeout(r,8));}
+  assert.equal(final.phase,'stopped');assert.equal(final.result.error,'RUNNER_EXIT');
 });

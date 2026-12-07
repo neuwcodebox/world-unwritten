@@ -16,14 +16,17 @@ async function bodyOf(req){
   check(String(req.headers['content-type']).startsWith('application/json'),'BAD_REQUEST','JSON input required.',415);
   try{return JSON.parse(Buffer.concat(chunks).toString());}catch{throw new Fault('BAD_REQUEST','Invalid JSON request.');}
 }
+function report(job,phase,details={}){
+  job.phase=phase;job.role=details.role??null;job.step=details.step??null;job.updatedAt=Date.now();
+}
 function serveApprove(job,action,signal){
   return new Promise((resolve,reject)=>{
     if(signal.aborted){reject(new Fault('CANCELLED','The request was stopped.',499));return;}
     const onAbort=()=>{job.pending=null;job.decide=null;reject(new Fault('CANCELLED','The request was stopped.',499));};
     signal.addEventListener('abort',onAbort,{once:true});
-    job.phase='approval';job.pending=action;
+    report(job,'approval');job.pending=action;
     job.decide=(allowed)=>{
-      signal.removeEventListener('abort',onAbort);job.pending=null;job.decide=null;job.phase='working';resolve(allowed);
+      signal.removeEventListener('abort',onAbort);job.pending=null;job.decide=null;report(job,'working');resolve(allowed);
     };
   });
 }
@@ -42,8 +45,10 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
   function runJob(world,sid,identity,input,kind){
     prune();check(jobs.size<128,'BUSY','Too many tasks are running.',429);
     check(![...jobs.values()].some(j=>j.world===world.base&&j.sid===sid&&!j.finished),'BUSY','Wait for or stop the current session task.',409);
-    const job={id:randomUUID(),world:world.base,sid,phase:'working',pending:null,controller:new AbortController,result:null,finished:null};
+    const job={id:randomUUID(),world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
+    report(job,'starting');
     jobs.set(job.id,job);
+    const announce=({phase,...details})=>{if(!job.pending&&!job.finished&&!job.controller.signal.aborted)report(job,phase,details);};
     void (async()=>{
       try{
         if(kind==='chat'){
@@ -54,7 +59,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
           await world.recordChat(identity,sid,{role:'user',text:input});
           const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:job.controller.signal,
-            announce:({phase})=>{if(!job.pending)job.phase=phase;},
+            announce,
             prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
             onTool:async (tool,args,signal=job.controller.signal)=>{
               if(tool==='interact'){
@@ -62,15 +67,15 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
                 const ok=await serveApprove(job,args.action,signal);
                 if(!ok)return {status:'declined',message:'The user declined this fictional action in the World Unwritten approval dialog. Nothing was changed.'};
               }
-              return world.invoke(identity,sid,tool,args,{signal});
+              return world.invoke(identity,sid,tool,args,{signal,announce});
             }});
           check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
           await world.recordChat(identity,sid,{role:'assistant',text});job.result={text};
-        }else job.result=await world.invoke(identity,sid,kind,input,{signal:job.controller.signal});
-        job.phase='complete';
+        }else job.result=await world.invoke(identity,sid,kind,input,{signal:job.controller.signal,announce});
+        report(job,'complete');
       }catch(e){
-        job.phase=job.controller.signal.aborted?'cancelled':'error';
-        job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped.'}:publicError(e);
+        report(job,job.controller.signal.aborted?'cancelled':['RUNNER_EXIT','RUNNER_STOPPED'].includes(e.code)?'stopped':'error');
+        job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped by user.'}:publicError(e);
         if(!(e instanceof Fault)&&job.phase!=='cancelled')onError(e);
       }finally{job.pending=null;job.decide=null;job.finished=Date.now();}
     })();
@@ -108,8 +113,9 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
       if(resource==='runner'&&method==='GET')return json(res,200,await runner.inspect());
       if(resource==='jobs'&&w){
         const j=jobs.get(w);check(j,'NOT_FOUND','Task not found.',404);
-        if(method==='GET')return json(res,200,{id:j.id,phase:j.phase,pending:j.pending,result:j.result});
-        if(method==='POST'&&verb==='cancel'){j.controller.abort();return json(res,200,{ok:true});}
+        if(method==='GET')return json(res,200,{id:j.id,phase:j.phase,pending:j.pending,result:j.result,role:j.role,step:j.step,
+          elapsedMs:(j.finished??Date.now())-j.startedAt,activityAgeMs:(j.finished??Date.now())-j.updatedAt});
+        if(method==='POST'&&verb==='cancel'){if(!j.finished){report(j,'cancelling');j.controller.abort();}return json(res,200,{ok:true});}
         if(method==='POST'&&verb==='approve'){check(j.decide&&typeof data.allowed==='boolean','NO_APPROVAL','No action is awaiting a decision.',409);j.decide(data.allowed);return json(res,200,{ok:true});}
       }
       if(resource==='worlds'&&!w){

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import { Fault, digest, readJson, writeJson } from '../core/files.mjs';
 
 const TOOL_SCHEMAS=[
-  ['search','Search available records and reports.',{query:{type:'string'},offset:{type:'integer',minimum:0},revision:{type:'string'},mode:{type:'string',enum:['hybrid','text-only','text-fallback']}},'query'],
+  ['search','Search available records and reports.',{query:{type:'string'},offset:{type:'integer',minimum:0},revision:{type:'string'},mode:{type:'string',enum:['hybrid','text-only']}},'query'],
   ['open','Open a record using the ID shown in search results.',{id:{type:'string'}},'id'],
   ['interact','Carry out the action the user has directed. State that action in natural language.',{action:{type:'string'}},'action'],
 ].map(([name,description,properties,arg])=>({type:'function',name,description,inputSchema:{type:'object',properties,required:[arg],additionalProperties:false},deferLoading:false}));
@@ -24,7 +24,7 @@ class RPC extends EventEmitter {
     this.child.stderr.on('data', chunk=>{if(/read-only file system|unable to open database file/i.test(chunk.toString()))readOnly=true;});
     this.child.stdin.on('error',()=>{});
     this.child.on('error',()=>this.fail(new Fault('RUNNER_UNAVAILABLE','Codex could not start. Check the existing Codex installation.',503)));
-    this.child.on('exit',()=>this.fail(readOnly
+    this.child.on('close',()=>this.fail(readOnly
       ?new Fault('CODEX_STATE_READ_ONLY','Codex cannot write its own local state directory in this environment. The existing Codex installation must be able to start App Server.',503)
       :new Fault('RUNNER_EXIT','Codex App Server exited before finishing.',503)));
     createInterface({input:this.child.stdout}).on('line',line=>{try{void this.receive(JSON.parse(line));}catch{}});
@@ -109,6 +109,7 @@ export class CodexRunner {
   close(){for(const p of this.active)p.close();}
   async run({role,key,cwd,model,effort,prompt,signal,persist,transaction,onTool,announce=()=>{}}){
     signal?.throwIfAborted();
+    announce({phase:'starting',role});
     const rpc=new RPC(this.binary,role,this.args);this.active.add(rpc);
     const work=new AbortController();
     let threadId, turnId, ended=false, didOpen=false;
@@ -148,7 +149,11 @@ export class CodexRunner {
       if(previous?.threadId){
         const fork=transaction&&!transaction.thread;
         try{response=await rpc.call(fork?'thread/fork':'thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(fork?{ephemeral:false,deferGoalContinuation:true}:{}),...(role!=='master'?{permissions:'world-observer'}:{})},null);}
-        catch(e){if(!/not found|no rollout|not persisted|unknown thread/i.test(e.message))throw e;}
+        catch(e){
+          if(e.code==='RUNNER_RPC'&&/not found|no rollout|not persisted|unknown thread/i.test(e.message))
+            throw new Fault('SESSION_UNAVAILABLE','Codex could not reopen the saved conversation. No replacement conversation was started.',409);
+          throw e;
+        }
       }
       if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:TOOL_SCHEMAS}:{} )},null);
       threadId=response.thread.id;didOpen=true;
@@ -158,6 +163,7 @@ export class CodexRunner {
         if(params.threadId!==threadId||role!=='player'||!TOOL_SCHEMAS.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
         try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
         catch(e){return {success:false,contentItems:[{type:'inputText',text:e instanceof Fault?e.message:'The requested operation was not completed.'}]};}
+        finally{if(!work.signal.aborted)announce({phase:'thinking',role});}
       };
       announce({phase:'thinking',role});
       let finalText='';
@@ -167,8 +173,16 @@ export class CodexRunner {
       rpc.once('closed',e=>rejectTurn(signal?.aborted?signal.reason:e));
       rpc.on('note',({method,params:p})=>{
         if(p?.threadId&&p.threadId!==threadId)return;
+        if(turnId&&p?.turnId&&p.turnId!==turnId)return;
         if(method==='item/completed'&&p.item?.type==='agentMessage'&&p.item.phase!=='commentary')finalText=p.item.text;
-        if(method==='item/started'&&p.item?.type==='commandExecution')announce({phase:'working',role});
+        if(method==='turn/started'||method==='item/agentMessage/delta'||method.startsWith('item/reasoning/'))
+          announce({phase:'thinking',role});
+        if(method==='item/commandExecution/outputDelta'||method==='item/started'&&p.item?.type==='commandExecution')
+          announce({phase:'working',role,step:'tool'});
+        if(method==='error'&&!settled){
+          if(p.willRetry===true)announce({phase:'retrying',role});
+          if(p.willRetry===false){settled=true;rejectTurn(new Fault('RUNNER_TURN',String(p.error?.message??'Codex reported a terminal error.').slice(0,260),502));}
+        }
         if(method==='turn/completed'&&!settled){settled=true;ended=true;resolveTurn(p.turn);}
       });
       const started=await rpc.call('turn/start',{threadId,input:[{type:'text',text:prompt,text_elements:[]}],
@@ -176,6 +190,7 @@ export class CodexRunner {
         ...(role!=='master'?{environments:[],permissions:'world-observer'}:{})},null);
       turnId=started.turn.id;
       const finished=await completion;
+      if(finished.status==='interrupted')throw new Fault('RUNNER_STOPPED','Codex reported that the turn stopped.',502);
       if(finished.status!=='completed')throw new Fault('RUNNER_TURN',String(finished.error?.message??'Codex stopped before completing the turn.').slice(0,260),502);
       if(transaction)transaction.thread=state;
       return finalText;

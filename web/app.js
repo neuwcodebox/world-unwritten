@@ -12,7 +12,7 @@ function remember(){
 const endpoint=(suffix='')=>'/api/worlds/'+state.world+suffix;
 async function api(url,data) {
   const r=await fetch(url,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':state.owner??'',...(data===undefined?{}:{'content-type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data)});
-  const v=await r.json();if(!r.ok)throw new Error(v.message??'Request failed.');return v;
+  const v=await r.json();if(!r.ok)throw Object.assign(new Error(v.message??'Request failed.'),{status:r.status,code:v.error});return v;
 }
 const pipe=fn=>async e=>{e?.preventDefault();try{await fn(e);}catch(error){message(error.message);}};
 function text(tag,value,cls){const x=document.createElement(tag);x.textContent=value;if(cls)x.className=cls;return x;}
@@ -51,7 +51,6 @@ function renderResult(tool,r) {
   if(r.error){bubble(r.message);return;}
   if(tool==='chat'){bubble(r.text);return;}
   if(tool==='search'){
-    if(r.warning)bubble(r.warning);
     if(!r.results.length){bubble('No records found.');return;}
     for(const item of r.results)bubble(documentCard(item,true));
     if(r.nextOffset!==undefined)bubble(button('More records',()=>invoke('search',{query:r.query,offset:r.nextOffset,revision:r.revision,mode:r.mode})));return;
@@ -122,7 +121,51 @@ async function worlds(){
 async function makeWorld(data){
   const w=await api('/api/worlds',data);await selectWorld(w.id);
 }
-let waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
+const waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
+const labels={starting:'Starting',thinking:'Waiting for model output',working:'Working',approval:'Waiting for your decision',retrying:'Codex reported a retry',cancelling:'Stopping',cancelled:'Stopped by you',complete:'Complete',stopped:'Codex stopped before completion',error:'Failed'};
+const steps={search:'Searching records',open:'Opening a record',prepare:'Preparing the draft',publish:'Validating and publishing',tool:'Running a tool'};
+const roles={player:'Player',master:'Master',actor:'Character'};
+function jobLabel(v){
+  const label=steps[v.step]??labels[v.phase]??'Status unknown';
+  if(v.result||v.phase==='approval')return label;
+  const age=Math.max(0,Math.floor((v.activityAgeMs??0)/1000));
+  return [roles[v.role],label,age>0?'last update '+age+'s ago':null].filter(Boolean).join(' · ');
+}
+function controls(busy){
+  for(const id of ['send','identity','session','new-session','switch-world'])el(id).disabled=busy;
+  el('stop').hidden=!busy;el('stop').disabled=false;
+  if(!busy){el('approval').hidden=true;el('check-job').hidden=true;}
+}
+function forgetJob(){state.job=null;controls(false);}
+let polling=false;
+async function followJob(job,tool){
+  if(polling||state.job!==job)return;
+  polling=true;el('check-job').hidden=true;
+  try{
+    let current;
+    do{
+      current=await api('/api/jobs/'+job);
+      el('job-status').textContent=jobLabel(current);
+      el('approval').hidden=!current.pending;
+      el('stop').disabled=current.phase==='cancelling';
+      if(current.pending)el('approval-text').textContent=current.pending;
+      if(!current.result)await waitingDelay(260);
+    }while(!current.result);
+    renderResult(tool,current.result);forgetJob();await readHistory();
+  }catch(e){
+    if(state.job!==job){message(e.message);return;}
+    el('approval').hidden=true;
+    if(e.code==='NOT_FOUND'){
+      forgetJob();
+      message('This launcher has no status for that job. Its outcome is unknown.');
+    }else{
+      el('job-status').textContent='Cannot read status. The job may still be running.';
+      el('check-job').hidden=false;
+    }
+  }finally{polling=false;}
+}
+let activeTool;
+el('check-job').onclick=pipe(()=>state.job&&followJob(state.job,activeTool));
 async function invoke(tool,input){
   if(state.job||!state.sid)return;
   el('feed').querySelector('.empty')?.remove();
@@ -130,21 +173,9 @@ async function invoke(tool,input){
   else if(tool==='search')bubble('Search · '+input.query,'user');
   else if(tool==='interact')bubble(input.action,'user');
   const {job}=await api(endpoint('/invoke'),{sid:state.sid,identity:state.identity,tool,input});
-  state.job=job;el('send').disabled=true;el('identity').disabled=true;el('session').disabled=true;el('new-session').disabled=true;el('switch-world').disabled=true;el('stop').hidden=false;
-  try{
-    let current;
-    do{
-      current=await api('/api/jobs/'+job);
-      el('job-status').textContent=current.phase==='approval'?'Waiting for your decision…':current.phase==='working'||current.phase==='thinking'?'Working…':'';
-      el('approval').hidden=!current.pending;
-      if(current.pending)el('approval-text').textContent=current.pending;
-      if(!current.result)await waitingDelay(260);
-    }while(!current.result);
-    renderResult(tool,current.result);
-    await readHistory();
-  }finally{
-    state.job=null;el('send').disabled=false;el('identity').disabled=false;el('session').disabled=false;el('new-session').disabled=false;el('switch-world').disabled=false;el('stop').hidden=true;el('approval').hidden=true;el('job-status').textContent='';
-  }
+  state.job=job;activeTool=tool;controls(true);
+  el('job-status').textContent='Starting';
+  await followJob(job,tool);
 }
 el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
 el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
