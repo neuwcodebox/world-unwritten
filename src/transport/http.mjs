@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { append, check, digest, Fault, id, publicError, readJson, token, verifyToken, writeJson } from '../core/files.mjs';
+import { createToolContract } from '../core/tool-contract.mjs';
 import { mcpHttp } from './mcp.mjs';
 import { checkReplay, jobReceipts, jobStatus, receiptStatus, report } from './jobs.mjs';
 
@@ -29,7 +30,7 @@ function serveApprove(job,action,signal){
   });
 }
 export async function launchHttp({library,runner,port=0,owner=token(),onError=()=>{}}){
-  const ownerHash=digest(owner), mcp=mcpHttp(library), jobs=new Map;let origin;
+  const ownerHash=digest(owner), mcp=mcpHttp(library), playerTools=createToolContract(), jobs=new Map;let origin;
   const selectionFile=path.join(library.root,'.last-selection.json');
   async function selection({world,identity,sid}){
     check(id(world)&&id(identity)&&id(sid),'BAD_REQUEST','Invalid workspace selection.');
@@ -76,14 +77,14 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:job.controller.signal,
             announce,
             prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
-            onTool:async (tool,args,signal=job.controller.signal)=>{
+            onTool:async (tool,input,signal=job.controller.signal)=>playerTools.invoke(tool,input,async (tool,args)=>{
               if(tool==='interact'){
                 check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Invalid action.');
                 const ok=await serveApprove(job,args.action,signal);
-                if(!ok)return {status:'declined',message:'The user declined this fictional action in the World Unwritten approval dialog. Nothing was changed.'};
+                if(!ok)return {status:'declined',message:'The user declined this action. It was not carried out.'};
               }
               return world.invoke(identity,sid,tool,args,{signal,announce});
-            }});
+            },JSON.stringify([meta.id,sid,identity,[...(await world.identity(identity)).roles].sort()]))});
           check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
           await world.recordChat(identity,sid,{role:'assistant',text});job.result={text};
         }else job.result=await world.invoke(identity,sid,kind,input,{signal:job.controller.signal,announce});
@@ -142,6 +143,8 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
       if(resource==='worlds'&&w){
         const world=await library.get(w);
         if(!verb&&method==='GET'){const {actorThreads,...meta}=await world.meta();return json(res,200,meta);}
+        if(verb==='definition'&&method==='GET')return json(res,200,await world.definition());
+        if(verb==='definition'&&method==='POST')return json(res,200,await world.updateDefinition(data));
         if(verb==='agents'&&method==='POST')return json(res,200,await world.setAgents(data));
         if(verb==='model'&&method==='POST')return json(res,200,await world.setModel(data.model??null));
         if(verb==='roles'&&method==='GET')return json(res,200,await world.roles());
@@ -149,7 +152,8 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
         if(verb==='identities'&&method==='GET')return json(res,200,await world.identities());
         if(verb==='identities'&&method==='POST')return json(res,201,await world.addIdentity(data));
         if(verb==='identity-roles'&&method==='POST')return json(res,200,await world.setIdentityRoles(data.identity,data.roles));
-        if(verb==='credential'&&method==='POST')return json(res,201,await world.issue(data.identity));
+        if(verb==='credentials'&&method==='GET')return json(res,200,await world.credentials(new URL(req.url,origin).searchParams.get('identity')));
+        if(verb==='credential'&&method==='POST')return json(res,201,await world.issue(data.identity,data.label));
         if(verb==='revoke'&&method==='POST')return json(res,200,await world.revoke(data.identity,data.credential));
         if(verb==='sessions'&&method==='GET')return json(res,200,await world.sessions(new URL(req.url,origin).searchParams.get('identity')));
         if(verb==='sessions'&&method==='POST')return json(res,201,{sid:await world.newSession(data.identity)});

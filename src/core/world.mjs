@@ -55,7 +55,7 @@ export class Library {
       if(example)await fs.cp(path.join(template,'example'),rev,{recursive:true,force:true});
       const files=await manifest(rev);const head=digest(JSON.stringify(files)).slice(0,24);
       await fs.rename(rev,path.join(base,'revisions',head));
-      await writeJson(path.join(base,'world.json'),{schema:1,id:worldId,title:title.trim(),head,model:model??null});
+      await writeJson(path.join(base,'world.json'),{schema:1,id:worldId,title:title.trim(),head,model:model??null,...(example?{template:'beacon-ledger'}:{})});
       await writeJson(path.join(base,'auth.json'),{roles:example?[{id:'archive',label:'Port archive staff'}]:[],identities:[{id:'visitor',label:'Visitor',roles:[],credentials:[]}]});
       return await this.get(worldId);
     }catch(e){await fs.rm(base,{recursive:true,force:true});throw e;}
@@ -63,21 +63,62 @@ export class Library {
   async get(worldId) {
     check(id(worldId),'NOT_FOUND','World not found.',404);
     if(!this.worlds.has(worldId)){
-      const base=path.join(this.root,worldId);
-      const st=await fs.lstat(base).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-      check(st?.isDirectory()&&!st.isSymbolicLink(),'NOT_FOUND','World not found.',404);
-      const meta=await readJson(path.join(base,'world.json'),null);
-      check(meta?.schema===1&&meta.id===worldId,'NOT_FOUND','World not found or unsupported workspace format.',404);
-      this.worlds.set(worldId,new World(this,base));
+      const open=(async()=>{
+        const base=path.join(this.root,worldId);
+        const st=await fs.lstat(base).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+        check(st?.isDirectory()&&!st.isSymbolicLink(),'NOT_FOUND','World not found.',404);
+        const meta=await readJson(path.join(base,'world.json'),null);
+        check(meta?.schema===1&&meta.id===worldId,'NOT_FOUND','World not found or unsupported workspace format.',404);
+        return new World(this,base);
+      })();
+      this.worlds.set(worldId,open);
+      open.catch(()=>{if(this.worlds.get(worldId)===open)this.worlds.delete(worldId);});
     }
     return this.worlds.get(worldId);
   }
 }
 export class World {
-  constructor(lib,base){this.lib=lib;this.base=base;this.queue=withQueue();this.metaQueue=withQueue();this.authQueue=withQueue();this.index=new Map;}
+  constructor(lib,base){this.lib=lib;this.base=base;this.queue=withQueue();this.metaQueue=withQueue();this.authQueue=withQueue();this.index=new Map;this.revokeListeners=new Set();}
   file(name){return path.join(this.base,name);}
   async meta(){const m=await readJson(this.file('world.json'));return {...m,agents:agentsOf(m)};}
   auth(){return readJson(this.file('auth.json'));}
+  definitionRevision({title,seed,policy}){return digest(JSON.stringify([title,seed,policy]));}
+  async definition(meta){
+    meta??=await this.meta();
+    const snapshot=this.file(`revisions/${meta.head}`);
+    const [seed,policy]=await Promise.all(['seed.md','policy.md'].map(name=>fs.readFile(path.join(snapshot,name),'utf8')));
+    const values={title:meta.title,seed,policy};return {...values,revision:this.definitionRevision(values)};
+  }
+  async updateDefinition({title,seed,policy,revision}){
+    check(typeof title==='string'&&title.trim()&&title.length<=100,'INVALID_WORLD','Enter a world title of up to 100 characters.');
+    check(typeof seed==='string'&&seed.trim(),'INVALID_WORLD','Enter the starting point for this world.');
+    check(typeof policy==='string','INVALID_WORLD','Invalid generation rules.');
+    return this.queue(async()=>{
+      const before=await this.meta();
+      const old=await this.definition(before);
+      check(revision===old.revision,'WORLD_CHANGED','The world definition changed while settings were open. Reopen the current definition before saving.',409);
+      const seedChanged=old.seed.trimEnd()!==seed.trimEnd(), policyChanged=old.policy.trimEnd()!==policy.trimEnd();
+      const next={title:title.trim(),seed:seedChanged?seed.trimEnd()+'\n':old.seed,
+        policy:policyChanged?policy.trimEnd()+(policy.trim()?'\n':''):old.policy};
+      if(old.title===next.title&&old.seed===next.seed&&old.policy===next.policy)return old;
+      let head=before.head;
+      if(seedChanged||policyChanged){
+        const stage=this.file(`staging/definition-${randomUUID()}`);
+        try{
+          await fs.mkdir(path.dirname(stage),{recursive:true});
+          await fs.cp(this.file(`revisions/${before.head}`),stage,{recursive:true});
+          await atomic(path.join(stage,'seed.md'),next.seed);await atomic(path.join(stage,'policy.md'),next.policy);
+          const files=await manifest(stage);head=digest(JSON.stringify(files)).slice(0,24);
+          try{await fs.rename(stage,this.file(`revisions/${head}`));}catch(e){if(!['EEXIST','ENOTEMPTY'].includes(e.code))throw e;}
+        }finally{await fs.rm(stage,{recursive:true,force:true});}
+      }
+      await this.metaQueue(async()=>{
+        const meta={...(await this.meta()),head,title:next.title};await writeJson(this.file('world.json'),meta);return meta;
+      });
+      await append(this.file('changes.jsonl'),{revision:head,parent:before.head,at:new Date().toISOString(),tool:'definition'});
+      return {...next,revision:this.definitionRevision(next)};
+    });
+  }
   async setAgents(data){
     const agents={master:agentConfig(data.master),player:agentConfig(data.player)};
     return this.metaQueue(async()=>{const m=await this.meta();await writeJson(this.file('world.json'),{...m,model:null,agents});return {agents};});
@@ -113,18 +154,35 @@ export class World {
       check(x&&roles.every(r=>a.roles.some(z=>z.id===r)),'INVALID_ROLE','Unknown identity or role.');
       x.roles=[...new Set(roles)];await writeJson(this.file('auth.json'),a);return this.identity(identity);});
   }
-  async issue(identity){
+  async credentials(identity){
+    const a=await this.auth(), who=a.identities.find(i=>i.id===identity&&!i.disabled);
+    check(who,'FORBIDDEN','Unknown identity.',403);
+    return who.credentials.map(({id,label,createdAt})=>({id,label:label??'External client',createdAt}));
+  }
+  async issue(identity,label='External client'){
+    check(typeof label==='string'&&label.trim()&&label.length<=100,'INVALID_CREDENTIAL','Enter a connection name of up to 100 characters.');
     return this.authQueue(async()=>{const a=await this.auth(),x=a.identities.find(i=>i.id===identity&&!i.disabled);check(x,'FORBIDDEN','Unknown identity.',403);
-      const secret=token(), credential=randomUUID();x.credentials.push({id:credential,hash:digest(secret),createdAt:new Date().toISOString()});await writeJson(this.file('auth.json'),a);
+      const secret=token(), credential=randomUUID();x.credentials.push({id:credential,label:label.trim(),hash:digest(secret),createdAt:new Date().toISOString()});await writeJson(this.file('auth.json'),a);
       return {credential,token:secret,identity};});
   }
+  onCredentialRevoked(fn){this.revokeListeners.add(fn);return ()=>this.revokeListeners.delete(fn);}
   async revoke(identity,credential){
+    check(id(credential),'INVALID_CREDENTIAL','Choose an existing connection.');
     return this.authQueue(async()=>{const a=await this.auth(),x=a.identities.find(i=>i.id===identity);check(x,'FORBIDDEN','Unknown identity.',403);
-      x.credentials=x.credentials.filter(c=>c.id!==credential);await writeJson(this.file('auth.json'),a);return {ok:true};});
+      check(x.credentials.some(c=>c.id===credential),'NOT_FOUND','Connection not found.',404);
+      x.credentials=x.credentials.filter(c=>c.id!==credential);
+      await writeJson(this.file('auth.json'),a);
+      for(const listener of this.revokeListeners)listener(credential);
+      return {ok:true};
+    });
   }
   async authenticate(secret){
     check(typeof secret==='string'&&secret.length<=100,'FORBIDDEN','Player bearer token required.',401);
-    for(const x of (await this.auth()).identities)if(!x.disabled&&x.credentials.some(c=>verifyToken(secret,c.hash)))return this.identity(x.id);
+    for(const x of (await this.auth()).identities){
+      if(x.disabled)continue;
+      const c=x.credentials.find(c=>verifyToken(secret,c.hash));
+      if(c)return {id:x.id,label:x.label,roles:x.roles,credential:c.id};
+    }
     throw new Fault('FORBIDDEN','That player token is invalid or revoked.',401);
   }
   async newSession(identityId){

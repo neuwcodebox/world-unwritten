@@ -82,7 +82,7 @@ test('actors receive separate context, master only publishes returned authorized
 test('loopback interface, human-controlled assistant actions, and a real MCP client',async t=>{
   const runner={inspect:async()=>({ready:true,mode:'chatgpt'}),async player({onTool}){
     const r=await onTool('interact',{action:'I send a question to Sandglass.'});
-    assert.equal(r.status,'declined');assert.match(r.message,/user declined.*World Unwritten approval dialog/);
+    assert.equal(r.status,'declined');assert.match(r.text,/user declined this action.*not carried out/);
     return 'Outcome: '+r.status;
   }};
   const {lib,w,sid}=await harness(t,runner);const meta=await w.meta();const key=await w.issue('visitor');
@@ -322,7 +322,7 @@ test('older tool records are available instead of being silently clipped',async 
 
 test('active MCP calls keep the client alive past its idle deadline',async()=>{
   const [left,right]=InMemoryTransport.createLinkedPair();
-  const server=toolServer(async()=>{await new Promise(r=>setTimeout(r,270));return {status:'done'};},{progressIntervalMs:20});
+  const server=toolServer(async()=>{await new Promise(r=>setTimeout(r,270));return {status:'done',text:'Done.',records:[]};},{progressIntervalMs:20});
   const client=new Client({name:'slow-progress',version:'1.0.0'});
   try{
     await server.connect(left);await client.connect(right);
@@ -430,4 +430,50 @@ test('an accepted request without a confirmed outcome is not replayed after laun
   assert.equal(status.id,id);assert.equal(status.phase,'unavailable');assert.equal(status.finished,false);
   assert.deepEqual(await api(endpoint+'/invoke',body),{job:id});
   assert.equal(calls,0);
+});
+
+test('opening an existing world concurrently shares one publication and access coordinator',async t=>{
+  const {lib,w}=await harness(t);const {id}=await w.meta();const next=new Library(lib.root,null,{lexicalOnly:true});
+  const opened=await Promise.all(Array.from({length:20},()=>next.get(id)));
+  assert.ok(opened.every(x=>x===opened[0]));
+});
+
+test('owner can revise the world definition without rewriting old canon or blocking on unrelated play',async t=>{
+  const runner={async master({cwd}){
+    await fs.writeFile(path.join(cwd,'content/later.md'),txt('later-record','Later record','After playing.'));
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A record appeared.',refs:[]});
+  }};
+  const {lib,w,sid}=await harness(t,runner);const {id,head}=await w.meta();
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const route='/api/worlds/'+id+'/definition';
+  const api=async(data,key=app.owner)=>{
+    const r=await fetch(app.origin+route,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':key,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+    return [r.status,await r.json()];
+  };
+  const [,before]=await api();assert.match(before.seed,/Whitewake/);
+  assert.equal((await api(undefined,'player-not-owner'))[0],403);
+  await w.setAgents({master:{model:'pinned',effort:'high'},player:{}});
+  await w.invoke('visitor',sid,'interact',{action:'Record one update.'});
+  const [status,newDefinition]=await api({...before,title:'Updated World',seed:'An amended starting point.',policy:'Check the records.'});
+  assert.equal(status,200);assert.equal(newDefinition.title,'Updated World');
+  assert.equal(newDefinition.seed,'An amended starting point.\n');
+  assert.notEqual(newDefinition.revision,before.revision);
+  assert.equal((await api({...before,title:'Overwrites update'}))[0],409);
+  assert.match(await fs.readFile(w.file('revisions/'+head+'/seed.md'),'utf8'),/Whitewake/);
+  assert.equal((await w.invoke('visitor',sid,'open',{id:'later-record'})).id,'later-record');
+  assert.deepEqual((await w.meta()).agents.master,{model:'pinned',effort:'high'});
+});
+
+test('the owner can list connections by name without exposing any token or digest',async t=>{
+  const {lib,w}=await harness(t);const {id}=await w.meta();
+  const granted=await w.issue('visitor','Research assistant');
+  assert.equal((await w.authenticate(granted.token)).credential,granted.credential);
+  const app=await launchHttp({library:lib});t.after(()=>app.close());
+  const path='/api/worlds/'+id+'/credentials?identity=visitor';
+  assert.equal((await fetch(app.origin+path,{headers:{authorization:'Bearer '+granted.token}})).status,403);
+  const rows=await fetch(app.origin+path,{headers:{'x-world-owner':app.owner}}).then(r=>r.json());
+  assert.deepEqual(rows,[{id:granted.credential,label:'Research assistant',createdAt:rows[0].createdAt}]);
+  let revoked;const remove=w.onCredentialRevoked(id=>revoked=id);
+  await w.revoke('visitor',granted.credential);remove();
+  assert.equal(revoked,granted.credential);assert.deepEqual(await w.credentials('visitor'),[]);
 });

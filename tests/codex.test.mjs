@@ -89,3 +89,20 @@ test('a missing saved conversation does not silently start a different conversat
   await assert.rejects(r.player({key:'missing',cwd:root,prompt:'Search records'}),{code:'SESSION_UNAVAILABLE'});
   assert.equal(JSON.parse(await fs.readFile(file,'utf8')).threadId,'gone');
 });
+
+test('Windows launcher locates the installed npm-native CLI without executing the shell shim',async t=>{
+  const {codexCommand}=await import('../src/runner/launch.mjs');
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ww-win-launch-'));
+  t.after(()=>fs.rm(dir,{force:true,recursive:true}));
+  const entry=path.join(dir,'node_modules','@openai','codex','bin','codex.js');
+  const platformPkg=path.join(dir,'node_modules','@openai','codex-win32-x64');
+  const native=path.join(platformPkg,'vendor','x86_64-pc-windows-msvc','bin','codex.exe');
+  await fs.mkdir(path.dirname(entry),{recursive:true});await fs.writeFile(entry,'// official package entry fixture');
+  await fs.writeFile(path.join(dir,'codex.cmd'),'This shim must not execute.');
+  const options={platform:'win32',arch:'x64',env:{Path:'"'+dir+'"'}};
+  await assert.rejects(codexCommand('codex',[],options),{code:'RUNNER_UNAVAILABLE'});
+  await fs.mkdir(path.dirname(native),{recursive:true});await fs.writeFile(native,'binary fixture');
+  await fs.writeFile(path.join(platformPkg,'package.json'),'{"name":"@openai/codex-win32-x64"}');
+  assert.deepEqual(await codexCommand('codex',['test arg'],options),{command:native,args:['test arg']});
+  assert.deepEqual(await codexCommand('codex',['plain'],{platform:'linux'}),{command:'codex',args:['plain']});
+});

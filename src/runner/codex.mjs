@@ -5,11 +5,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { Fault, digest, readJson, writeJson } from '../core/files.mjs';
 
-const TOOL_SCHEMAS=[
-  ['search','Search available records and reports.',{query:{type:'string'},offset:{type:'integer',minimum:0},revision:{type:'string'},mode:{type:'string',enum:['hybrid','text-only']}},'query'],
-  ['open','Open a record using the ID shown in search results.',{id:{type:'string'}},'id'],
-  ['interact','Carry out the action the user has directed. State that action in natural language.',{action:{type:'string'}},'action'],
-].map(([name,description,properties,arg])=>({type:'function',name,description,inputSchema:{type:'object',properties,required:[arg],additionalProperties:false},deferLoading:false}));
+import { codexCommand } from './launch.mjs';
+import { dynamicTools, toolError } from '../core/tool-contract.mjs';
 
 const CLEAN={web_search:'disabled',features:{shell_tool:false,apps:false,plugins:false,unified_exec:false,multi_agent:false}};
 function elapsed(method) { return new Fault('RUNNER_RPC_TIMEOUT',`The Codex service did not answer ${method}.`,504); }
@@ -82,8 +79,13 @@ export class CodexRunner {
   constructor(state,{binary=process.env.WU_CODEX??'codex',args=[]}={}){
     this.state=state;this.binary=binary;this.args=args;this.active=new Set;
   }
+  async connection(role){
+    const launch=await codexCommand(this.binary,this.args);
+    const rpc=new RPC(launch.command,role,launch.args);this.active.add(rpc);
+    return rpc;
+  }
   async inspect(){
-    const rpc=new RPC(this.binary,'player',this.args);this.active.add(rpc);
+    const rpc=await this.connection('player');
     try{
       await rpc.init();
       const a=await rpc.call('account/read',{refreshToken:false});
@@ -91,7 +93,7 @@ export class CodexRunner {
     }finally{rpc.close();this.active.delete(rpc);}
   }
   async models(){
-    const rpc=new RPC(this.binary,'player',this.args);this.active.add(rpc);
+    const rpc=await this.connection('player');
     try{
       await rpc.init();
       const a=await rpc.call('account/read',{refreshToken:false});
@@ -110,7 +112,7 @@ export class CodexRunner {
   async run({role,key,cwd,model,effort,prompt,signal,persist,transaction,onTool,announce=()=>{}}){
     signal?.throwIfAborted();
     announce({phase:'starting',role});
-    const rpc=new RPC(this.binary,role,this.args);this.active.add(rpc);
+    const rpc=await this.connection(role);
     const work=new AbortController();
     let threadId, turnId, ended=false, didOpen=false;
     const cancel=()=>{
@@ -155,14 +157,14 @@ export class CodexRunner {
           throw e;
         }
       }
-      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:TOOL_SCHEMAS}:{} )},null);
+      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:dynamicTools}:{} )},null);
       threadId=response.thread.id;didOpen=true;
       const state={threadId,overrides:{model:model??null,effort:effort??null}};
       if(persist&&!transaction)await writeJson(this.saved(key),state);
       rpc.handler=async params=>{
-        if(params.threadId!==threadId||role!=='player'||!TOOL_SCHEMAS.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
+        if(params.threadId!==threadId||role!=='player'||!dynamicTools.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
         try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
-        catch(e){return {success:false,contentItems:[{type:'inputText',text:e instanceof Fault?e.message:'The requested operation was not completed.'}]};}
+        catch(e){return {success:false,contentItems:[{type:'inputText',text:toolError(e).message}]};}
         finally{if(!work.signal.aborted)announce({phase:'thinking',role});}
       };
       announce({phase:'thinking',role});

@@ -1,37 +1,127 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111215"><title>World Unwritten</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" type="module"></script></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#181714">
+  <title>World Unwritten</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
 <body>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true">◈</span> World Unwritten</div><div class="top-right"><span class="pill" id="local-status">Local world</span><button type="button" id="settings" class="quiet">Settings</button></div></header>
-<main id="app">
-  <section id="welcome" class="welcome">
-    <div class="hero"><p class="eyebrow">LOCAL WORLD STUDIO</p><h1>Begin with<br>an unwritten world.</h1><p>Give your world a starting point. Then explore it with your assistant, one discovery at a time.</p><button id="sample" type="button" class="quiet">Try The Beacon Ledger ↗</button></div>
-    <form id="create-world" class="card setup"><h2>New world</h2><label>World name<input name="title" required maxlength="100" placeholder="The name of your world"></label><label>Starting point<textarea name="seed" required rows="5" placeholder="A small coastal city. A ferry has not returned…"></textarea></label><details><summary>Generation rules</summary><label>World policy<textarea name="policy" rows="3" placeholder="What may change? What stays private?"></textarea></label></details><button>Create world</button><p class="error" id="setup-error" role="alert"></p></form>
+<a class="skip-link" href="#app">Skip to the workspace</a>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">◈</span><span>World Unwritten</span></div>
+  <div class="top-right"><span class="pill" id="local-status"><span aria-hidden="true"></span> Local workspace</span><button type="button" id="settings" class="quiet" hidden>Settings</button></div>
+</header>
+<main id="app" tabindex="-1">
+  <section id="welcome" class="welcome" aria-label="Open or create a world">
+    <div class="hero">
+      <p class="eyebrow"><span aria-hidden="true"></span> A FIELD NOTEBOOK FOR IMAGINARY WORLDS</p>
+      <h1>Every world<br>starts unwritten.</h1>
+      <p>Set the scene, investigate the records, and see what changes when you act.</p>
+      <div class="sample-card">
+        <div class="sample-emblem" aria-hidden="true"><span>✦</span></div>
+        <div><p class="eyebrow">READY-TO-PLAY WORLD</p><h2>The Beacon Ledger</h2><p>A ferry hasn't come back. Start with the harbour records.</p></div>
+        <button id="sample" type="button" class="quiet">Open example <span aria-hidden="true">↗</span></button>
+      </div>
+      <section id="world-list" hidden class="world-list" aria-label="Saved worlds"></section>
+    </div>
+    <div class="setup-column">
+      <form id="create-world" class="card setup">
+        <p class="eyebrow">START SOMETHING NEW</p><h2>Write the first page</h2>
+        <label>World name<input name="title" required maxlength="100" placeholder="The name of your world"></label>
+        <label>Starting point<textarea name="seed" required rows="5" placeholder="A small coastal city. A ferry has not returned…"></textarea></label>
+        <details><summary>Generation rules <span class="helper">Optional</span></summary><label>World policy<textarea name="policy" rows="3" placeholder="What may change? What stays private?"></textarea></label></details>
+        <button type="submit">Create world <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="setup-note">AI turns use your existing Codex login. World files and activity stay in this workspace.</p>
+      <p class="error" id="setup-error" role="alert"></p>
+    </div>
   </section>
-  <section id="workspace" hidden class="workspace">
-    <aside class="side"><p class="eyebrow">CURRENT WORLD</p><h1 id="world-title"></h1><button id="switch-world" class="quiet" type="button">← Worlds</button><div class="side-field"><label>Playing as<select id="identity"></select></label><label>Session<select id="session"></select></label><button id="new-session" class="quiet" type="button">＋ New session</button></div><div id="runner-status"></div></aside>
-    <section class="center"><nav class="tabs" aria-label="Mode"><button data-mode="chat" type="button">Assistant</button><button data-mode="search" type="button">Search records</button><button data-mode="interact" type="button">Take action</button></nav>
-      <div id="feed" class="feed" aria-live="polite"></div>
-      <div id="approval" hidden class="approval"><div><b>Confirm this action</b><p id="approval-text"></p></div><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Confirm</button></div></div>
-      <form id="composer"><label class="sr" for="input">Message</label><textarea id="input" rows="2" maxlength="10000" required placeholder="What would you like to investigate?"></textarea><div class="composer-footer"><div class="job-feedback"><span id="job-status" role="status"></span><span id="job-meta" aria-hidden="true"></span></div><div class="row"><button id="check-job" class="quiet" hidden type="button">Check status</button><button id="stop" class="quiet" hidden type="button">Stop</button><button id="send" type="submit">Send ↑</button></div></div></form>
+  <section id="workspace" hidden class="workspace" aria-label="World workspace">
+    <aside class="side">
+      <button id="switch-world" class="quiet back" type="button">← All worlds</button>
+      <div class="world-heading"><p class="eyebrow">CURRENT WORLD</p><h1 id="world-title" tabindex="-1"></h1><p class="revision" id="world-revision"></p></div>
+      <div class="side-field">
+        <label>Playing as<select id="identity"></select></label>
+        <p class="helper access-summary" id="active-access"></p>
+        <label>Session<select id="session"></select></label>
+        <button id="new-session" class="quiet" type="button">＋ New session</button>
+      </div>
+      <p class="helper" id="runner-status"></p>
+    </aside>
+    <section class="center" aria-label="Investigation notebook">
+      <div class="play-header">
+        <nav class="tabs" aria-label="Notebook mode"><button data-mode="chat" type="button">Assistant</button><button data-mode="search" type="button">Search records</button><button data-mode="interact" type="button">Take action</button></nav>
+        <p id="mode-hint" class="helper"></p>
+      </div>
+      <div id="feed" class="feed" role="log" aria-live="polite" aria-relevant="additions" aria-label="Notebook entries" tabindex="0"></div>
+      <section id="approval" hidden class="approval" aria-labelledby="approval-title" aria-live="polite"><div><h2 id="approval-title">Approve an in-world action</h2><p id="approval-text"></p></div><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Confirm action</button></div></section>
+      <form id="composer">
+        <label class="sr" for="input" id="input-label">Message</label><textarea id="input" rows="2" required placeholder="What would you like to investigate?"></textarea>
+        <div class="composer-footer"><div class="job-feedback"><span id="job-status" role="status"></span><span id="job-meta" aria-hidden="true"></span></div><div class="row"><button id="check-job" class="quiet" hidden type="button">Check status</button><button id="stop" class="quiet" hidden type="button">Stop</button><button id="send" type="submit">Send ↑</button></div></div>
+      </form>
     </section>
-    <aside class="ledger"><p class="eyebrow">EXPLORATION LOG</p><div id="events"></div></aside>
+    <aside class="ledger"><details id="ledger-details" open><summary><span class="eyebrow">EXPLORATION LOG</span><span id="event-count" class="counter" aria-label="Recent entries">0</span></summary><div id="events"></div></details></aside>
   </section>
-  <section id="world-list" hidden class="world-list"></section>
 </main>
-<dialog id="settings-dialog">
-  <div class="dialog-heading"><div><p class="eyebrow">WORKSPACE</p><h2>Settings</h2></div><button id="close-settings" class="quiet" type="button" aria-label="Close settings">×</button></div>
-  <section><h3>AI models</h3><p class="settings-hint">Saved for this world and used on the next request. Blank fields follow Codex defaults. Characters use the Master settings. External MCP clients keep their own model settings.</p>
-  <div class="row"><button id="doctor" class="quiet" type="button">Check Codex login</button><button id="model-catalog" class="quiet" type="button">Load available models</button></div><p id="doctor-output" role="status"></p>
-  <datalist id="models"></datalist><datalist id="master-efforts"></datalist><datalist id="player-efforts"></datalist>
-  <form id="set-agents" class="agents-form">
-   <fieldset><legend>Master</legend><label>Model<input name="masterModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="masterEffort" list="master-efforts" maxlength="48" placeholder="Default"></label></fieldset>
-   <fieldset><legend>Player assistant</legend><label>Model<input name="playerModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="playerEffort" list="player-efforts" maxlength="48" placeholder="Default"></label></fieldset>
-   <button>Save AI settings</button>
-  </form></section>
-  <section><h3>Identities and access</h3><form id="new-role" class="settings-form"><label>Role ID<input name="role" pattern="[a-z0-9][a-z0-9_-]*" required placeholder="archive"></label><label>Role label<input name="label" required placeholder="Archive staff"></label><button>Add role</button></form>
-  <form id="new-identity" class="settings-form"><label>Identity ID<input name="identity" pattern="[a-z0-9][a-z0-9_-]*" required placeholder="archivist"></label><label>Name<input name="label" required placeholder="Archivist"></label><label>Roles<input name="roles" placeholder="Optional; comma-separated IDs"></label><button>Add identity</button></form><p id="roles-list"></p><form id="edit-roles" class="settings-form"><label>Identity ID<input name="identity" required></label><label>New roles<input name="roles" placeholder="Clear to remove roles"></label><button>Update access</button></form></section>
-  <section><h3>Connect an external assistant</h3><p>Issue a player credential. It is shown once and does not grant workspace or owner access.</p><button id="issue" type="button" class="quiet">Issue credential for current identity</button><pre id="credential" hidden></pre><form id="revoke" class="settings-form"><label>Credential ID<input name="credential" required></label><button>Revoke current identity’s credential</button></form></section>
-  <p id="settings-status" role="status"></p>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="dialog-heading"><div><p class="eyebrow">WORLD WORKSPACE</p><h2 id="settings-title">Settings</h2></div><button id="close-settings" class="quiet" type="button" aria-label="Close settings">×</button></div>
+  <nav class="settings-nav" aria-label="Settings sections">
+    <button type="button" data-settings="world" class="quiet" aria-pressed="true">World</button>
+    <button type="button" data-settings="agents" class="quiet" aria-pressed="false">AI models</button>
+    <button type="button" data-settings="access" class="quiet" aria-pressed="false">Access</button>
+    <button type="button" data-settings="mcp" class="quiet" aria-pressed="false">Connections</button>
+  </nav>
+  <div class="settings-body">
+    <section data-panel="world">
+      <h3>World definition</h3><p class="settings-hint">Update the starting point or rules for future turns. Existing records and earlier revisions stay in the world.</p>
+      <form id="edit-definition" class="form-stack">
+        <label>World name<input name="title" required maxlength="100"></label>
+        <label>Starting point<textarea name="seed" rows="5" required></textarea></label>
+        <label>Generation rules<textarea name="policy" rows="4"></textarea></label>
+        <p class="revision" id="definition-revision"></p>
+        <div class="form-actions"><button id="reload-definition" class="quiet" type="button" hidden>Load current version</button><button>Save new revision</button></div>
+      </form>
+    </section>
+    <section data-panel="agents" hidden>
+      <h3>AI models</h3><p class="settings-hint">Changes apply to the next request in this world. Blank fields use Codex defaults. Characters use the Master settings; external MCP clients choose their own models.</p>
+      <div class="row"><button id="doctor" class="quiet" type="button">Check Codex login</button><button id="model-catalog" class="quiet" type="button">List available models</button></div><p id="doctor-output" class="helper" role="status"></p>
+      <datalist id="models"></datalist><datalist id="master-efforts"></datalist><datalist id="player-efforts"></datalist>
+      <form id="set-agents" class="agents-form">
+        <fieldset><legend>Master</legend><label>Model<input name="masterModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="masterEffort" list="master-efforts" maxlength="48" placeholder="Default"></label></fieldset>
+        <fieldset><legend>Player assistant</legend><label>Model<input name="playerModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="playerEffort" list="player-efforts" maxlength="48" placeholder="Default"></label></fieldset>
+        <button>Save AI settings</button>
+      </form>
+    </section>
+    <section data-panel="access" hidden>
+      <h3>Identities and roles</h3><p class="settings-hint">Records can be visible to everyone, particular identities, or a role. Choose roles here instead of entering their IDs.</p>
+      <form id="edit-roles" class="form-stack access-panel">
+        <label>Identity<select id="access-identity" name="identity" required></select></label>
+        <fieldset><legend>Assigned roles</legend><div class="role-options" id="edit-role-options"></div></fieldset>
+        <button>Save access</button>
+      </form>
+      <details class="settings-details"><summary>Add an identity</summary>
+        <form id="new-identity" class="form-stack">
+          <div class="settings-form"><label>Identity ID<input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archivist"></label><label>Display name<input name="label" maxlength="100" required placeholder="Archivist"></label></div>
+          <fieldset><legend>Roles (optional)</legend><div class="role-options" id="new-role-options"></div></fieldset>
+          <button>Add identity</button>
+        </form>
+      </details>
+      <details class="settings-details"><summary>Add a role</summary>
+        <form id="new-role" class="settings-form"><label>Role ID<input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label><label>Display name<input name="label" maxlength="100" required placeholder="Archive staff"></label><button>Add role</button></form>
+      </details>
+    </section>
+    <section data-panel="mcp" hidden>
+      <h3>External connections</h3><p class="settings-hint">Each connection uses one identity and its permissions. A new token is shown only once. Revoking it doesn't change the identity or delete its session history.</p>
+      <div class="row connection-identity"><label>Connection identity<select id="connection-identity"></select></label></div>
+      <div id="credential-list" class="credential-list" aria-label="Active credentials"></div>
+      <form id="issue-credential" class="settings-form"><label>Connection label <span class="helper">Optional</span><input name="label" maxlength="80" placeholder="My desktop assistant"></label><button id="issue">Issue credential</button></form>
+      <div id="credential-box" hidden class="credential-box"><p>Copy the connection details now. The token won't be shown again after you leave this screen.</p><pre id="credential"></pre><div class="row"><button id="copy-credential" type="button" class="quiet">Copy details</button><button id="dismiss-credential" type="button" class="quiet">Hide token</button></div></div>
+    </section>
+  </div>
+  <div class="settings-footer"><p id="settings-status" role="status"></p><button id="done-settings" class="quiet" type="button">Done</button></div>
 </dialog>
-</body></html>
+</body>
+</html>
