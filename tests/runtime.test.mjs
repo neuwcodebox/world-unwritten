@@ -78,7 +78,9 @@ test('actors receive separate context, master only publishes returned authorized
 });
 test('loopback interface, human-controlled assistant actions, and a real MCP client',async t=>{
   const runner={inspect:async()=>({ready:true,mode:'chatgpt'}),async player({onTool}){
-    const r=await onTool('interact',{action:'I send a question to Sandglass.'});return 'Outcome: '+r.status;
+    const r=await onTool('interact',{action:'I send a question to Sandglass.'});
+    assert.equal(r.status,'declined');assert.match(r.message,/user declined.*World Unwritten approval dialog/);
+    return 'Outcome: '+r.status;
   }};
   const {lib,w,sid}=await harness(t,runner);const meta=await w.meta();const key=await w.issue('visitor');
   const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
@@ -145,4 +147,73 @@ test('relaunch on a different port restores the selected world, non-default iden
     const resumed=await(await call(second,'/api/worlds/'+world+'/history',{identity:selection.identity,sid})).json();
     assert.equal(resumed.chat[0].text,'Continue my archive investigation.');
   }finally{if(first.server.listening)await first.close();await second?.close();}
+});
+
+test('semantic candidates trigger one steward review when text has no hits',async t=>{
+  for(const publish of [true,false])await t.test(publish?'publish a related record':'leave existing records unchanged',async t=>{
+    let runs=0;
+    const query='Glass inspection register';
+    const runner={async master({cwd}){
+      runs++;
+      if(publish)await fs.writeFile(path.join(cwd,'content/glass.md'),txt('glass-inspection',query,'A public inspection account.'));
+      await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
+    }};
+    const {w,sid}=await harness(t,runner,{lexicalOnly:false,embedder:{key:'match',embed:async()=>[1,0]}});
+    const before=await w.meta();
+    const candidates=await w.search(await w.load(before.head),{id:'visitor',roles:[]},query);
+    assert.ok(candidates.results.length);
+    assert.ok(!candidates.results.some(d=>d.id==='internal-note'));
+    const first=await w.invoke('visitor',sid,'search',{query});
+    assert.equal(runs,1);
+    assert.deepEqual(await w.invoke('visitor',sid,'search',{query}),first);assert.equal(runs,1);
+    if(publish){
+      assert.ok(first.results.some(d=>d.id==='glass-inspection'));
+      assert.notEqual(first.revision,before.head);
+      const opened=await w.invoke('visitor',sid,'open',{id:'glass-inspection'});
+      assert.equal(opened.version,(await w.invoke('visitor',sid,'open',{id:'glass-inspection'})).version);
+    }else assert.equal(first.revision,before.head);
+  });
+});
+
+test('the owner HTTP interface uses a tool’s owning turn cancellation signal',async t=>{
+  const runner={async player({onTool}){
+    const owningTurn=new AbortController();owningTurn.abort(new Error('Owning turn ended'));
+    await onTool('search',{query:'백야호'},owningTurn.signal);
+    return 'Completed';
+  }};
+  const {lib,w,sid}=await harness(t,runner),meta=await w.meta();
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const api=async(route,data)=>{
+    const r=await fetch(app.origin+route,{method:data===undefined?'GET':'POST',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+    return r.json();
+  };
+  const {job}=await api('/api/worlds/'+meta.id+'/invoke',{identity:'visitor',sid,tool:'chat',input:'Search the records'});
+  let result;
+  for(let i=0;i<40;i++){result=await api('/api/jobs/'+job);if(result.result)break;await new Promise(r=>setTimeout(r,10));}
+  assert.equal(result.phase,'error');
+  assert.deepEqual(await w.events(sid,'visitor'),[]);
+  assert.equal((await w.meta()).head,meta.head);
+});
+
+test('private replies use registered player identities, never actor IDs as an ACL',async t=>{
+  let invalid=true;
+  const runner={async master({cwd}){
+    const request=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
+    assert.deepEqual(request.identities.map(x=>x.id).sort(),['outsider','visitor']);
+    assert.ok(request.identities.every(x=>!Object.hasOwn(x,'credentials')));
+    assert.ok(!request.identities.some(x=>x.id==='sandglass'));
+    await fs.writeFile(path.join(cwd,'content/reply.md'),txt('private-reply','Private reply','An observed answer.',['identity:'+(invalid?'sandglass':request.identity.id)]));
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A private reply arrives.',refs:['private-reply']});
+  }};
+  const {w,sid}=await harness(t,runner);
+  await w.addIdentity({identity:'outsider',label:'Another visitor'});await w.issue('visitor');
+  const before=(await w.meta()).head;
+  await assert.rejects(w.invoke('visitor',sid,'interact',{action:'I ask Sandglass about the light.'}),{code:'MASTER_CONTRACT'});
+  assert.equal((await w.meta()).head,before);
+  invalid=false;
+  const result=await w.invoke('visitor',sid,'interact',{action:'I ask Sandglass about the light.'});
+  assert.deepEqual(result.documents.map(d=>d.id),['private-reply']);
+  assert.equal((await w.invoke('visitor',sid,'open',{id:'private-reply'})).body,'An observed answer.');
+  const other=await w.newSession('outsider');
+  await assert.rejects(w.invoke('outsider',other,'open',{id:'private-reply'}),{code:'NOT_FOUND'});
 });

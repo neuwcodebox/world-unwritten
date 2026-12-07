@@ -56,13 +56,13 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           const text=await runner.player({key:`player:${meta.id}:${sid}`,cwd,model:meta.model,signal:job.controller.signal,
             announce:({phase})=>{if(!job.pending)job.phase=phase;},
             prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
-            onTool:async (tool,args,signal)=>{
+            onTool:async (tool,args,signal=job.controller.signal)=>{
               if(tool==='interact'){
                 check(typeof args?.action==='string'&&args.action.length<=6000,'BAD_ACTION','Invalid action.');
-                const ok=await serveApprove(job,args.action,job.controller.signal);
-                if(!ok)return {status:'declined',message:'The user did not authorize the action. Nothing was changed.'};
+                const ok=await serveApprove(job,args.action,signal);
+                if(!ok)return {status:'declined',message:'The user declined this fictional action in the World Unwritten approval dialog. Nothing was changed.'};
               }
-              return world.invoke(identity,sid,tool,args,{signal:job.controller.signal});
+              return world.invoke(identity,sid,tool,args,{signal});
             }});
           check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
           await world.recordChat(identity,sid,{role:'assistant',text});job.result={text};

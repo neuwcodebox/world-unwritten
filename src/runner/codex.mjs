@@ -82,8 +82,10 @@ export class CodexRunner {
   async run({role,key,cwd,model,prompt,signal,persist,onTool,announce=()=>{}}){
     signal?.throwIfAborted();
     const rpc=new RPC(this.binary,role,this.args);this.active.add(rpc);
+    const work=new AbortController();
     let threadId, turnId, ended=false, didOpen=false;
     const cancel=()=>{
+      work.abort(signal?.aborted?signal.reason:new Fault('CANCELLED','The owning Codex turn stopped.',499));
       if(threadId&&turnId)void rpc.call('turn/interrupt',{threadId,turnId},3000).catch(()=>{});
       if(!ended)rpc.close();
     };
@@ -115,7 +117,7 @@ export class CodexRunner {
       if(persist)await writeJson(this.saved(key),{threadId});
       rpc.handler=async params=>{
         if(params.threadId!==threadId||role!=='player'||!TOOL_SCHEMAS.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
-        try{const result=await onTool(params.tool,params.arguments,signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
+        try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
         catch(e){return {success:false,contentItems:[{type:'inputText',text:e instanceof Fault?e.message:'The requested operation was not completed.'}]};}
       };
       announce({phase:'thinking',role});
@@ -139,6 +141,6 @@ export class CodexRunner {
         return finalText;
       }finally{clearTimeout(timer);}
     }catch(e){if(persist&&didOpen&&role==='actor'&&!ended)await this.reset(key);throw e;}
-    finally{signal?.removeEventListener('abort',cancel);rpc.close();this.active.delete(rpc);}
+    finally{work.abort(new Fault('CANCELLED','The owning Codex turn stopped.',499));signal?.removeEventListener('abort',cancel);rpc.close();this.active.delete(rpc);}
   }
 }

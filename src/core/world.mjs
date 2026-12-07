@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { atomic, append, check, digest, Fault, history, id, manifest, readJson, token, verifyToken, withQueue, writeJson } from './files.mjs';
-import { canRead, describe, docsAt, Embedder, hybrid, norm } from './search.mjs';
+import { canRead, describe, docsAt, Embedder, fullText, hybrid, norm } from './search.mjs';
 
 const template = fileURLToPath(new URL('../../templates/world/',import.meta.url));
 const slug = s => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,45);
@@ -152,7 +152,9 @@ export class World {
           let out=await this.search(docs,identity,args?.query);
           const key=digest(JSON.stringify([meta.head,identity.id,[...identity.roles].sort(),norm(args.query)]));
           const tried=this.file(`search-attempts/${key}.json`);
-          if(!out.results.length&&!await readJson(tried,null)&&this.lib.runner){
+          // Semantic candidates alone do not establish that the requested record exists.
+          const hasTextMatch=fullText(docs.filter(d=>canRead(d,identity)),args.query).length>0;
+          if(!hasTextMatch&&!await readJson(tried,null)&&this.lib.runner){
             const turn=await this.master(meta,identity,sid,{tool,query:args.query},signal);
             out=await this.search(await this.load(turn.revision),identity,args.query);
             await writeJson(this.file(`search-attempts/${digest(JSON.stringify([turn.revision,identity.id,[...identity.roles].sort(),norm(args.query)]))}.json`),{at:stamp});
@@ -193,11 +195,11 @@ export class World {
     const temp=this.file(`staging/${req}`), draft=path.join(temp,'draft'), exchanges=path.join(draft,'exchange');
     const prior=await history(this.file(`sessions/${sid}/events.jsonl`),18);
     const visiblePrior=prior.map(({tool,input,result,error})=>({tool,input,...(result?{result:JSON.stringify(result).slice(0,4000)}:{error})}));
-    const roles=await this.roles(), actorKeys=new Set();
+    const roles=await this.roles(), identities=await this.identities(), actorKeys=new Set();
     let committed=false;
     try{
       await fs.mkdir(temp,{recursive:true});await fs.cp(this.file(`revisions/${meta.head}`),draft,{recursive:true});
-      await writeJson(path.join(exchanges,'request.json'),{request,identity,roles,history:visiblePrior,lexicalOnly:this.lib.lexicalOnly,modelCache:path.join(this.lib.root,'.cache')});
+      await writeJson(path.join(exchanges,'request.json'),{request,identity,roles,identities,history:visiblePrior,lexicalOnly:this.lib.lexicalOnly,modelCache:path.join(this.lib.root,'.cache')});
       let result;
       for(let iteration=0;iteration<5;iteration++){
         signal?.throwIfAborted();
