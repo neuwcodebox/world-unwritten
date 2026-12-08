@@ -30,12 +30,24 @@ async function lock(root){
   }
   throw new Fault('LOCKED','A launcher is already using this world directory. Close it before starting another.');
 }
+// Authoring checks inspect records, not the agent runtime's workspace mounts.
+async function draftDocuments(draft){
+  const content=path.join(draft,'content');
+  const stat=await fs.lstat(content).catch(error=>{
+    if(error.code==='ENOENT')return null;
+    throw error;
+  });
+  if(!stat)return [];
+  if(!stat.isDirectory())throw new Fault('INVALID_WORKSPACE','The content directory must be a real directory.');
+  const files=(await manifest(content)).map(file=>({path:'content/'+file.path}));
+  return docsAt(draft,files);
+}
 async function main(){
   const args=process.argv.slice(2), sub=args[0]?.startsWith('-')||!args[0]?'start':args.shift();
   if(sub==='validate'){
     const [draft]=args;
     if(!draft||args.length!==1)throw new Fault('ARGS','validate takes one workspace directory.');
-    const docs=await docsAt(draft,await manifest(draft));
+    const docs=await draftDocuments(draft);
     console.log(JSON.stringify({valid:true,documents:docs.length}));
     return;
   }
@@ -43,7 +55,7 @@ async function main(){
     const [draft,context,query]=args;
     if(!draft||!context||!query)throw new Fault('ARGS','preview takes workspace, request JSON and query.');
     const req=await readJson(context);
-    const docs=await docsAt(draft,await manifest(draft));
+    const docs=await draftDocuments(draft);
     const temp=await fs.mkdtemp(path.join(os.tmpdir(),'world-preview-'));
     try{console.log(JSON.stringify(await hybrid(docs,req.identity,query,{embedder:new Embedder(req.modelCache??temp),cache:temp,lexicalOnly:req.lexicalOnly===true,explain:true}),null,2));}
     finally{await fs.rm(temp,{recursive:true,force:true});}
