@@ -58,7 +58,7 @@ test('HTTP and stdio expose the same minimal tool schemas and semantic results',
   const listed = (await http.listTools()).tools;
   assert.deepEqual((await cli.listTools()).tools, listed);
   assert.deepEqual(listed.map(x => x.name), ['search', 'open', 'interact']);
-  for (const [i, expected] of [['query', 'cursor'], ['id'], ['action']].entries()) {
+  for (const [i, expected] of [['query', 'scope', 'cursor'], ['id'], ['action']].entries()) {
     assert.deepEqual(Object.keys(listed[i].inputSchema.properties), expected);
     assert.deepEqual(Object.keys(dynamicTools[i].inputSchema.properties), expected);
     assert.ok(listed[i].outputSchema);

@@ -218,11 +218,11 @@ export class World {
           const {terms,filters}=parseSearch(args?.query);
           const mode=!terms?'browse':this.lib.lexicalOnly?'text-only':'hybrid';
           check(!offset||!args.mode||args.mode===mode,'STALE_SEARCH','Search mode changed. Start the search again.',409);
-          announce({phase:'working',step:'search',subject:terms||filters.board||filters.site||null});
+          announce({phase:'working',step:'search',subject:terms||filters.section||filters.site||null});
           let out=await this.search(docs,identity,args?.query,{offset,signal});
           const scoped=Object.keys(filters).length>0;
-          const listing=!terms&&Boolean(filters.site||filters.board);
-          const scopeKey=scoped?JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.board?norm(filters.board):null,filters.year??null]):norm(args.query);
+          const listing=!terms&&Boolean(filters.site||filters.section);
+          const scopeKey=scoped?JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null]):norm(args.query);
           const attemptFile=rev=>this.file('search-attempts/'+digest(JSON.stringify([rev,identity.id,[...identity.roles].sort(),scopeKey]))+'.json');
           // A populated listing survives an article being filled in or other world edits.
           const materialized=listing?attemptFile('listing'):null;

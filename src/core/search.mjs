@@ -15,8 +15,9 @@ export function parseDoc(raw, filename) {
   let meta;
   try { meta=JSON.parse(match[1]); } catch { throw new Fault('INVALID_CONTENT',`Invalid JSON front matter: ${filename}`); }
   check(id(meta?.id) && id(meta.type) && typeof meta.title==='string' && meta.title.trim() && meta.title.length<=180 && typeof meta.source==='string' && meta.source.trim() && meta.source.length<=240 && typeof meta.date==='string' && meta.date.length<=100 && Array.isArray(meta.access) && meta.access.length && meta.access.every(s=>typeof s==='string' && /^(public|(?:role|identity):[a-z0-9][a-z0-9_-]{0,71})$/.test(s)) && (meta.aliases===undefined || Array.isArray(meta.aliases) && meta.aliases.every(s=>typeof s==='string'&&s.length<=120)) && (meta.status===undefined || ['published','stub'].includes(meta.status)), 'INVALID_CONTENT',`Invalid metadata: ${filename}`);
-  for(const k of ['site','board'])check(meta[k]===undefined||typeof meta[k]==='string'&&meta[k].trim()&&meta[k].length<=240,'INVALID_CONTENT','Invalid site or board metadata.');
-  const parsed={site:meta.site?.trim(),board:meta.board?.trim(),id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
+  for(const k of ['site','section'])check(meta[k]===undefined||typeof meta[k]==='string'&&meta[k].trim()&&meta[k].length<=240,'INVALID_CONTENT','Invalid site or section metadata.');
+  check(meta.section===undefined||meta.section.split('/').every(part=>part.trim()),'INVALID_CONTENT','Invalid section path.');
+  const parsed={site:meta.site?.trim(),section:meta.section?.trim(),id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
   if(parsed.status==='published')check(parsed.body,'INVALID_CONTENT',`Empty published document: ${filename}`);
   return parsed;
 }
@@ -62,13 +63,13 @@ export function pageLinks(docs, identity){
 const snippet = body => body.replace(/\s+/g,' ').slice(0,230);
 export const describe = (doc, full=false, linkContent=body=>body) => ({
   id:doc.id,title:doc.title,source:doc.source,date:doc.date,type:doc.type,version:doc.version,url:recordUrl(doc.id),
-  ...(documentSite(doc)?{site:documentSite(doc)}:{}),...(doc.board?{board:doc.board}:{}),
+  ...(documentSite(doc)?{site:documentSite(doc)}:{}),...(doc.section?{section:doc.section}:{}),
   ...(full&&documentSite(doc)?{navigation:{siteQuery:'site:'+JSON.stringify(documentSite(doc)),
-    ...(doc.board?{boardQuery:'site:'+JSON.stringify(documentSite(doc))+' board:'+JSON.stringify(doc.board)}:{}),yearFilter:'year:YYYY..YYYY'}}:{}),
+    ...(doc.section?{sectionQuery:'site:'+JSON.stringify(documentSite(doc))+' section:'+JSON.stringify(doc.section)}:{}),yearFilter:'year:YYYY..YYYY'}}:{}),
   ...(full?{body:linkContent(doc.body)}:{snippet:snippet(linkContent(doc.body,{plain:true}))}),
 });
 
-const scopePattern=/(^|\s)(site|board|year):("(?:[^"\\]|\\.)*"|[^\s]+)(?=\s|$)/gi;
+const scopePattern=/(^|\s)(site|section|year):("(?:[^"\\]|\\.)*"|[^\s]+)(?=\s|$)/gi;
 export function parseSearch(query){
   check(typeof query==='string'&&query.trim(),'BAD_QUERY','Enter a search query.');
   const filters={};
@@ -88,6 +89,10 @@ export function parseSearch(query){
         check(from===null||to===null||from<=to,'BAD_QUERY','The start year must be before the end year.');
         filters.year={from,to};
       }
+    }else if(type==='section'){
+      const parts=value.split('/').map(part=>part.trim());
+      check(parts.every(Boolean),'BAD_QUERY','Choose a section path.');
+      filters.section=parts.join('/');
     }else filters[type]=value.trim();
     return separator;
   }).trim();
@@ -103,10 +108,13 @@ const chronology=doc=>{
   const date=dateParts(doc.date);return date?date[0]*10000+date[1]*100+date[2]:-1;
 };
 export function searchableDocs(docs,identity,filters){
-  const {site,board,year}=filters;
+  const {site,section,year}=filters;
   const matches=(value,expected)=>typeof value==='string'&&norm(value)===norm(expected);
+  const sectionPath=value=>norm(value).split('/').map(part=>part.trim());
+  const path=section?sectionPath(section):null;
   return docs.filter(doc=>{
-    if(!canRead(doc,identity)||site&&!matches(documentSite(doc),site)||board&&!matches(doc.board,board))return false;
+    if(!canRead(doc,identity)||site&&!matches(documentSite(doc),site))return false;
+    if(path){const candidate=doc.section?sectionPath(doc.section):[];if(!path.every((part,i)=>candidate[i]===part))return false;}
     if(!year)return true;
     const date=dateParts(doc.date);
     return date!==null&&(year.from===null||date[0]>=year.from)&&(year.to===null||date[0]<=year.to);

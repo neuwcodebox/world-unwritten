@@ -9,10 +9,10 @@ const recordHeader = {
   title: z.string().describe('The record title.'),
   source: z.string().describe('Who or what the record comes from.'),
   site: z.string().optional().describe('The website or publication to search within.'),
-  board: z.string().optional().describe('The board or section within that site.'),
+  section: z.string().optional().describe('The page’s section within the site; nested levels are separated by /.'),
   navigation: z.strictObject({
     siteQuery:z.string().describe('Search query to list pages on this site.'),
-    boardQuery:z.string().optional().describe('Search query to list pages in this board.'),
+    sectionQuery:z.string().optional().describe('Search query to list pages in this section.'),
     yearFilter:z.string().describe('Year range syntax to append to a search query.'),
   }).optional(),
   date: z.string().describe('The date as shown in the record.'),
@@ -27,10 +27,16 @@ const preview = z.strictObject({
 export const toolDefinitions = {
   search: {
     title: 'Search records',
-    description: 'Search this world’s web or browse a site or board. Put site:, board:, or year: filters in query. Use open on a result to read it. Reuse query unchanged with nextCursor for more.',
+    description: 'Search pages by keywords, or omit query to browse titles. Scope by site, nested section or publication year. Open a returned page to read it.',
     inputSchema: z.strictObject({
-      query: nonBlank.describe('Keywords, optionally with filters: site:"World Meteorological Organization" board:"Observations" year:2050..2054. Without keywords these filters list page titles, newest first. Use * for all indexed pages. A single year is allowed.'),
-      cursor: z.string().min(1).max(2048).optional().describe('The nextCursor from your previous search with this query. Omit for the first page.'),
+      query: nonBlank.optional().describe('Words or a phrase to find. Omit to list titles in newest-first order.'),
+      scope: z.strictObject({
+        site: nonBlank.optional().describe('Site or publication name from a page.'),
+        section: nonBlank.optional().describe('Section path from a page, such as Research/Climate. Includes nested sections.'),
+        fromYear: z.number().int().min(0).max(9999).optional().describe('First publication year, inclusive.'),
+        toYear: z.number().int().min(0).max(9999).optional().describe('Last publication year, inclusive.'),
+      }).optional().describe('Combine any filters to narrow the search.'),
+      cursor: z.string().min(1).max(2048).optional().describe('The nextCursor from your previous search. Reuse the same query and scope.'),
     }),
     outputSchema: z.strictObject({
       results: z.array(z.union([preview,z.strictObject({title:z.string(),url:recordId})])).describe('Keyword matches in relevance order, or page titles and links in newest-first order when browsing.'),
@@ -70,9 +76,9 @@ export const dynamicTools = Object.entries(toolDefinitions).map(([name, { descri
 });
 
 function header(record) {
-  const { id, title, source, date, type, url, site, board, navigation } = record;
+  const { id, title, source, date, type, url, site, section, navigation } = record;
   return { id, title, source, date, ...(type === undefined ? {} : { type }), ...(url === undefined ? {} : { url }),
-    ...(site === undefined ? {} : {site}), ...(board === undefined ? {} : {board}), ...(navigation === undefined ? {} : {navigation}) };
+    ...(site === undefined ? {} : {site}), ...(section === undefined ? {} : {section}), ...(navigation === undefined ? {} : {navigation}) };
 }
 
 function recordPreview(record) {
@@ -113,7 +119,16 @@ export function createToolContract() {
       const input = validated.data;
       let result;
       if (name === 'search') {
-        const { query, cursor } = input;
+        const { cursor, scope:filters={} } = input;
+        const {site,section,fromYear,toYear}=filters;
+        const bits=[input.query??'*'];
+        if(site)bits.push('site:'+JSON.stringify(site.trim()));
+        if(section)bits.push('section:'+JSON.stringify(section.trim()));
+        if(fromYear!==undefined||toYear!==undefined){
+          const year=n=>n===undefined?'':String(n).padStart(4,'0');
+          bits.push('year:'+year(fromYear)+'..'+year(toYear));
+        }
+        const query=bits.join(' ');
         const data = await call(name, { query, ...(cursor ? decode(cursor, scope, query) : {}) });
         result = {
           results: data.mode==='browse'?data.results.map(({title,url})=>({title,url})):data.results.map(recordPreview),
