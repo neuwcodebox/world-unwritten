@@ -1,7 +1,8 @@
 import { clear, el, option, text } from './dom.js';
+import {t,localDate} from './i18n.js';
 
 export function settingsMessage(msg='',isError=false){
-  const out=el('settings-status');out.textContent=msg;out.classList.toggle('error',isError);
+  const out=el('settings-status');out.textContent=t(msg);out.classList.toggle('error',isError);
 }
 export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pipe,button}){
   let catalog=null;
@@ -22,12 +23,12 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   }
   for(const role of roleFields)el('set-agents').elements[role+'Model'].addEventListener('input',efforts);
   el('model-catalog').onclick=pipe(async()=>{
-    el('doctor-output').textContent='Loading available models…';
+    el('doctor-output').textContent=t('Loading available models…');
     try{
       catalog=await api('/api/models');const list=el('models');clear(list);
       for(const m of catalog.models)list.append(option(m.model,m.label));
       efforts();
-      el('doctor-output').textContent=catalog.defaultModel?'Codex default: '+catalog.defaultModel:'Model list loaded.';
+      el('doctor-output').textContent=catalog.defaultModel?t('Codex default: {model}',{model:catalog.defaultModel}):t('Model list loaded.');
     }catch(e){el('doctor-output').textContent=e.message;}
   });
   el('set-agents').onsubmit=pipe(async e=>{
@@ -41,7 +42,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   const settingButtons=[...document.querySelectorAll('[data-settings]')];
   let activeSettings='world';
   function hideCredential(){
-    el('credential-box').hidden=true;el('credential').textContent='';
+    el('credential-box').hidden=true;el('credential').textContent=t('');
   }
   async function showSettingsPanel(panel){
     if(activeSettings==='mcp'&&panel!=='mcp')hideCredential();
@@ -58,7 +59,6 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     try{
       definition=await api(endpoint('/definition'));
       for(const name of ['title','seed','policy'])form.elements[name].value=definition[name]??'';
-      el('definition-revision').textContent='Definition version: '+definition.revision.slice(0,8);
       el('reload-definition').hidden=true;
     }finally{
       // Keep the reload control usable when the definition wasn't opened.
@@ -75,7 +75,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     try{
       definition=await api(endpoint('/definition'),{...values,revision:definition.revision});
       for(const name of ['title','seed','policy'])form.elements[name].value=definition[name]??values[name]??'';
-      showWorld(definition);el('definition-revision').textContent='Definition version: '+definition.revision.slice(0,8);
+      showWorld(definition);
       el('reload-definition').hidden=true;settingsMessage('Saved. Existing history is unchanged.');
       const worldId=selection().world;const world=await api(endpoint());if(selection().world===worldId)showWorld(world);
     }catch(error){
@@ -91,7 +91,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   }
   function roleChoices(container,assigned=[]){
     clear(container);
-    if(!roleIndex.length){container.append(text('p','No roles defined in this world.','helper'));return;}
+    if(!roleIndex.length){container.append(text('p',t('No roles defined in this world.'),'helper'));return;}
     for(const role of roleIndex){
       const label=text('label',''), box=document.createElement('input');
       box.type='checkbox';box.name='roles';box.value=role.id;box.checked=assigned.includes(role.id);
@@ -133,27 +133,27 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   async function refreshCredentials(){
     const selected=el('connection-identity').value,list=el('credential-list'),world=selection().world;
     const stillCurrent=()=>world===selection().world&&selected===el('connection-identity').value&&el('settings-dialog').open&&activeSettings==='mcp';
-    clear(list);list.append(text('p','Loading active credentials…','helper'));
+    clear(list);list.append(text('p',t('Loading active credentials…'),'helper'));
     let rows;
     try{rows=await api(endpoint('/credentials?identity='+encodeURIComponent(selected)));}
     catch(error){
       if(!stillCurrent())return;
-      clear(list);list.append(text('p','The credential list could not be loaded.','helper'));throw error;
+      clear(list);list.append(text('p',t('The credential list could not be loaded.'),'helper'));throw error;
     }
     if(!stillCurrent())return;
     clear(list);
-    if(!rows.length){list.append(text('p','No active credentials for this identity.','helper'));return;}
+    if(!rows.length){list.append(text('p',t('No active credentials for this identity.'),'helper'));return;}
     for(const c of rows){
       const item=text('div','','credential-row'), detail=text('div','');
-      detail.append(text('strong',c.label||'Unnamed connection'),text('small',[c.createdAt?new Date(c.createdAt).toLocaleDateString():'',c.id].filter(Boolean).join(' · ')));
-      const revoke=button('Revoke',async()=>{
+      detail.append(text('strong',c.label||t('Unnamed connection')),text('small',[c.createdAt?localDate(c.createdAt,{dateStyle:'medium'}):'',c.id].filter(Boolean).join(' · ')));
+      const revoke=button(t('Revoke'),async()=>{
         revoke.disabled=true;
         try{
           await api(endpoint('/revoke'),{identity:selected,credential:c.id});hideCredential();
           await refreshCredentials();settingsMessage('Credential revoked.');
         }finally{revoke.disabled=false;}
       },'quiet danger');
-      revoke.setAttribute('aria-label','Revoke '+(c.label||'credential '+c.id));
+      revoke.setAttribute('aria-label',t('Revoke {name}',{name:c.label||c.id}));
       item.append(detail,revoke);list.append(item);
     }
   }
@@ -170,7 +170,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     }finally{issue.disabled=false;el('connection-identity').disabled=false;}
   });
   el('copy-credential').onclick=pipe(async()=>{
-    if(!navigator.clipboard?.writeText)throw new Error('Clipboard access is unavailable. Select and copy the details directly.');
+    if(!navigator.clipboard?.writeText)throw new Error(t('Clipboard access is unavailable. Select and copy the details directly.'));
     await navigator.clipboard.writeText(el('credential').textContent);settingsMessage('Connection details copied.');
   });
   el('dismiss-credential').onclick=()=>{hideCredential();settingsMessage('Token hidden.');};
@@ -180,14 +180,13 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     definition=null;hideCredential();el('connection-identity').value='';
     el('settings-dialog').showModal();await showSettingsPanel('world');
   });
-  for(const id of ['close-settings','done-settings'])el(id).onclick=()=>el('settings-dialog').close();
+  el('close-settings').onclick=()=>el('settings-dialog').close();
   el('settings-dialog').addEventListener('close',()=>{hideCredential();definition=null;settingsMessage();});
   el('doctor').onclick=pipe(async()=>{
-    el('doctor-output').textContent='Checking Codex…';
+    el('doctor-output').textContent=t('Checking Codex…');
     try{
       const r=await api('/api/runner');
-      el('doctor-output').textContent=r.ready?'Codex is signed in with ChatGPT.':'Sign in with Codex before using the assistant.';
-      el('runner-status').textContent=el('doctor-output').textContent;
+      el('doctor-output').textContent=t(r.ready?'Codex is signed in with ChatGPT.':'Sign in with Codex before using the assistant.');
     }catch(error){el('doctor-output').textContent=error.message;throw error;}
   });
   return {showAgents};

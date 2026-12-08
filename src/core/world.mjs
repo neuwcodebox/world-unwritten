@@ -187,9 +187,9 @@ export class World {
   search(docs,identity,query,options={}){
     return hybrid(docs,identity,query,{embedder:this.lib.embedder,cache:path.join(this.lib.root,'.cache'),lexicalOnly:this.lib.lexicalOnly,...options});
   }
-  async invoke(identityId,sid,tool,args,{signal,write=false,announce=()=>{}}={}){
+  async invoke(identityId,sid,tool,args,{signal,write=false,turn:chatTurn=null,announce=()=>{}}={}){
     check(['search','open','interact'].includes(tool),'NO_TOOL','Unknown world operation.',404);
-    if(tool==='interact'&&!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,announce}));
+    if(tool==='interact'&&!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
     const perform=async()=>{
       signal?.throwIfAborted();await this.session(sid,identityId);
       const identity=await this.access.identity(identityId);
@@ -211,7 +211,7 @@ export class World {
           // Semantic candidates alone do not establish that the requested record exists.
           const hasTextMatch=hasConfidentTextMatch(docs.filter(d=>canRead(d,identity)),args.query);
           if(!offset&&!hasTextMatch&&!await readJson(tried,null)&&this.lib.runner){
-            if(!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,announce}));
+            if(!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
             const turn=await runSteward(this,meta,identity,sid,{tool,query:args.query},signal,announce);
             revision=turn.revision;out=turn.search??out;
             await writeJson(this.file(`search-attempts/${digest(JSON.stringify([turn.revision,identity.id,[...identity.roles].sort(),norm(args.query)]))}.json`),{at:stamp});
@@ -224,7 +224,7 @@ export class World {
           let doc=docs.find(d=>d.id===args.id&&canRead(d,identity));
           check(doc,'NOT_FOUND','Document not found.',404);
           if(doc.status==='stub'){
-            if(!write&&this.lib.runner)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,announce}));
+            if(!write&&this.lib.runner)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
             check(this.lib.runner,'RUNNER_UNAVAILABLE','The document is not available yet.',503);
             const turn=await runSteward(this,meta,identity,sid,{tool,id:doc.id},signal,announce);
             revision=turn.revision;doc=(await this.load(revision)).find(d=>d.id===args.id&&canRead(d,identity)&&d.status==='published');
@@ -243,10 +243,10 @@ export class World {
         }
         if(!write)signal?.throwIfAborted();
         await this.assertSameAccess(identity);
-        await append(log,{call,at:stamp,tool,input:args,result,revision});
+        await append(log,{call,at:stamp,tool,turn:chatTurn,input:args,result,revision});
         return result;
       }catch(error){
-        await append(log,{call,at:stamp,tool,input:args,error:error instanceof Fault?{code:error.code,message:error.message}:{code:signal?.aborted?'CANCELLED':'INTERNAL'},revision:meta.head});
+        await append(log,{call,at:stamp,tool,turn:chatTurn,input:args,error:error instanceof Fault?{code:error.code,message:error.message}:{code:signal?.aborted?'CANCELLED':'INTERNAL'},revision:meta.head});
         throw error;
       }
     };

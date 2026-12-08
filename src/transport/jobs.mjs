@@ -84,7 +84,7 @@ export function createJobManager({runner,onError}){
     const cwd=world.file(`role-sessions/player/${sid}`);
     await fs.mkdir(cwd,{recursive:true});
     await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
-    await world.recordChat(identity,sid,{role:'user',text:input});
+    await world.recordChat(identity,sid,{role:'user',text:input,turn:job.id});
 
     async function onTool(name,input,signal=controller.signal){
       const {roles}=await world.access.identity(identity);
@@ -95,7 +95,7 @@ export function createJobManager({runner,onError}){
           if(!await serveApprove(job,args.action,signal))
             return {status:'declined',message:'The user declined this action. It was not carried out.'};
         }
-        return world.invoke(identity,sid,tool,args,{signal,announce});
+        return world.invoke(identity,sid,tool,args,{signal,announce,turn:job.id});
       },scope);
     }
 
@@ -104,7 +104,7 @@ export function createJobManager({runner,onError}){
       prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
     });
     check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
-    await world.recordChat(identity,sid,{role:'assistant',text});
+    await world.recordChat(identity,sid,{role:'assistant',text,turn:job.id});
     return {text};
   }
 

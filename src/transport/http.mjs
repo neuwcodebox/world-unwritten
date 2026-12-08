@@ -7,7 +7,7 @@ import { mcpHttp } from './mcp.mjs';
 import { createJobManager } from './jobs.mjs';
 
 const web = fileURLToPath(new URL('../../web/',import.meta.url));
-const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/settings.js':['settings.js','text/javascript; charset=utf-8'],'/dom.js':['dom.js','text/javascript; charset=utf-8'],'/styles.css':['styles.css','text/css; charset=utf-8']};
+const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/settings.js':['settings.js','text/javascript; charset=utf-8'],'/dom.js':['dom.js','text/javascript; charset=utf-8'],'/styles.css':['styles.css','text/css; charset=utf-8'],...Object.fromEntries(['i18n','views','history'].map(name=>['/'+name+'.js',[name+'.js','text/javascript; charset=utf-8']]))};
 function json(res,code,data){res.writeHead(code,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
 async function bodyOf(req){
   let total=0;const chunks=[];
