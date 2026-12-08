@@ -83,7 +83,7 @@ textarea{resize:vertical}
 .feed{grid-area:feed;overflow:auto;min-block-size:0;padding:.5rem clamp(1rem,4vw,2.5rem) 1.6rem;overscroll-behavior:contain;scrollbar-gutter:stable}
 .feed:has(>.empty){display:grid;align-content:center}
 .turn{display:grid;gap:1.15rem;padding-block:.66rem 1.05rem}
-.user-text{justify-self:end;max-inline-size:min(86%,570px);font-weight:640;white-space:pre-wrap;overflow-wrap:anywhere}
+.user-text{justify-self:end;max-inline-size: min(86%,570px);background:var(--wash);border-radius:16px 16px 4px 16px;padding:.65rem .88rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .progress-line{color:var(--muted);font-weight:600;overflow-wrap:anywhere}
 .work-steps{margin-block-start:.23rem;color:var(--muted);font-size:.86rem}
 .work-steps summary{display:block;list-style:none;cursor:pointer;min-block-size:2.15rem;padding:.5rem 0;line-height:1.25;text-decoration:underline;text-underline-offset:.2em}
