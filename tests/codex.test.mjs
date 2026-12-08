@@ -116,7 +116,8 @@ test('Windows launcher locates the installed npm-native CLI without executing th
   await assert.rejects(codexCommand('codex',[],options),{code:'RUNNER_UNAVAILABLE'});
   await fs.mkdir(path.dirname(native),{recursive:true});await fs.writeFile(native,'binary fixture');
   await fs.writeFile(path.join(platformPkg,'package.json'),'{"name":"@openai/codex-win32-x64"}');
-  assert.deepEqual(await codexCommand('codex',['test arg'],options),{command:native,args:['test arg']});
+  // npm package resolution canonicalizes aliases such as macOS /var and Windows short paths.
+  assert.deepEqual(await codexCommand('codex',['test arg'],options),{command:await fs.realpath(native),args:['test arg']});
   assert.deepEqual(await codexCommand('codex',['plain'],{platform:'linux'}),{command:'codex',args:['plain']});
 });
 
