@@ -364,7 +364,7 @@ export function createJobManager({ runner, onError }) {
           ? active.answer?.replace(/\[[^\]\n]*(?:\]\([^\)\n]*)?$/u, '')
           : null;
       const answer = draft?.includes('[')
-        ? await world.citePages(identity, draft, { plain: true })
+        ? await world.citePages(identity, draft)
         : draft;
       const snapshot = jobStatus(active);
       return answer && !snapshot.finished && !active.controller.signal.aborted

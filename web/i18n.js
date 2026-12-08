@@ -264,6 +264,7 @@ const errors = {
   EMBEDDINGS_UNAVAILABLE: '의미 검색을 실행할 수 없어요.',
   SEARCH_PAGE_UNAVAILABLE: '이 검색 페이지를 다시 열 수 없어요.',
   RECORD_UNAVAILABLE: '이 기록을 열 수 없어요.',
+  RECORD_PENDING: '현재 작업이 끝난 뒤 이 기록을 다시 열면 본문을 만들 수 있어요.',
   RUNNER_TURN: 'Codex가 요청을 마치지 못했어요.',
   RUNNER_RPC_TIMEOUT: 'Codex 연결이 응답하지 않아요.',
   RUNNER_RPC: 'Codex가 요청을 처리하지 못했어요.',

@@ -419,7 +419,7 @@ test('live job reports observed stages, and a stopped engine is not a slow or us
 });
 
 test(
-  'active chat lookups show the draft before completion without publishing history or private citations',
+  'active chat exposes readable citations without publishing chat history or private citations',
   { timeout: 5000 },
   async (t) => {
     const firstDelta = Promise.withResolvers();
@@ -455,8 +455,17 @@ test(
       const partial = await lookup();
       assert.equal(partial.finished, false);
       assert.equal(partial.result, null);
-      assert.match(partial.answer, /^First .+\. $/);
-      assert.doesNotMatch(partial.answer, /world:\/\//);
+      assert.equal(partial.answer, 'First [A light out beyond the pier](world://records/witness). ');
+      const read = (id, session = sid) =>
+        requestOwner(app, route + '/record', { sid: session, identity: 'visitor', id });
+      const opened = await read('world://records/witness');
+      assert.equal(opened.status, 200);
+      assert.match((await opened.json()).body, /low, moving light past the north pier/);
+      assert.equal((await read('world://records/internal-note')).status, 404);
+      assert.equal((await read('world://records/witness', 'missing-session')).status, 404);
+      const active = await requestOwnerJson(app, route + '/job?sid=' + sid + '&identity=visitor');
+      assert.equal(active.id, job);
+      assert.equal(active.finished, false);
       assert.deepEqual(
         (await requestOwnerJson(app, route + '/history', { sid, identity: 'visitor' })).chat,
         [],

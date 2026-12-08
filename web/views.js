@@ -135,7 +135,7 @@ function workDetail(item) {
   );
 }
 
-export function mountViews({ button, invoke, prime }) {
+export function mountViews({ button, invoke, openRecord, prime }) {
   const feed = el('feed');
   const dialog = el('record-dialog');
   const readerHistory = [];
@@ -170,7 +170,7 @@ export function mountViews({ button, invoke, prime }) {
     }
     const pending = { nested, feedback, dismissed: false };
     openPending = pending;
-    if (!(await invoke('open', { id })) && openPending === pending) {
+    if (!(await openRecord(id)) && openPending === pending) {
       recordError();
     }
   }
@@ -220,7 +220,7 @@ export function mountViews({ button, invoke, prime }) {
     renderReader(doc);
   }
 
-  function inline(node, value, links) {
+  function inline(node, value) {
     for (const part of String(value).split(
       /(\[[^\]\n]{1,180}\]\((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71}\)|\*\*[^*\n]+\*\*|`[^`\n]+`)/g,
     )) {
@@ -228,11 +228,7 @@ export function mountViews({ button, invoke, prime }) {
         /^\[([^\]]+)\]\(((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71})\)$/,
       );
       if (link) {
-        node.append(
-          links
-            ? button(link[1], () => openPage(link[2]), 'record-link')
-            : document.createTextNode(link[1]),
-        );
+        node.append(button(link[1], () => openPage(link[2]), 'record-link'));
       } else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
         node.append(text('strong', part.slice(2, -2)));
       } else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
@@ -243,7 +239,7 @@ export function mountViews({ button, invoke, prime }) {
     }
   }
 
-  function renderTable({ headers, alignment, rows }, links) {
+  function renderTable({ headers, alignment, rows }) {
     const wrap = text('div', '', 'prose-table');
     wrap.tabIndex = 0;
     wrap.setAttribute('role', 'region');
@@ -257,7 +253,7 @@ export function mountViews({ button, invoke, prime }) {
           cell.scope = 'col';
         }
         cell.className = 'align-' + alignment[i];
-        inline(cell, value, links);
+        inline(cell, value);
         tr.append(cell);
       });
     };
@@ -272,7 +268,7 @@ export function mountViews({ button, invoke, prime }) {
     return wrap;
   }
 
-  function prose(value, { links = true } = {}) {
+  function prose(value) {
     const body = text('div', '', 'prose');
     const lines = String(value).replace(/\r\n?/g, '\n').split('\n');
     let list;
@@ -299,7 +295,7 @@ export function mountViews({ button, invoke, prime }) {
       }
       const table = tableAt(lines, i);
       if (table) {
-        body.append(renderTable(table, links));
+        body.append(renderTable(table));
         i = table.next - 1;
         list = paragraph = null;
         continue;
@@ -313,7 +309,7 @@ export function mountViews({ button, invoke, prime }) {
           body.append(list);
         }
         const li = text('li', '');
-        inline(li, item[2], links);
+        inline(li, item[2]);
         list.append(li);
         paragraph = null;
         continue;
@@ -321,7 +317,7 @@ export function mountViews({ button, invoke, prime }) {
       list = null;
       if (head) {
         const h = text('h3', '');
-        inline(h, head[1], links);
+        inline(h, head[1]);
         body.append(h);
         paragraph = null;
         continue;
@@ -332,7 +328,7 @@ export function mountViews({ button, invoke, prime }) {
       } else {
         paragraph.append(document.createElement('br'));
       }
-      inline(paragraph, line, links);
+      inline(paragraph, line);
     }
     return body;
   }
@@ -548,7 +544,7 @@ export function mountViews({ button, invoke, prime }) {
     line.hidden = Boolean(answer && phase === 'writing');
     if (draft.dataset.answer !== (answer ?? '')) {
       draft.dataset.answer = answer ?? '';
-      draft.replaceChildren(...(answer ? [prose(answer, { links: false })] : []));
+      draft.replaceChildren(...(answer ? [prose(answer)] : []));
     }
     updateWorkDetails(group.querySelector('.work-steps'), activity);
     return group.querySelector('.reply-content');

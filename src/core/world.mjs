@@ -629,7 +629,7 @@ export class World {
     sid,
     tool,
     args,
-    { signal, write = false, turn: chatTurn = null, announce = () => {} } = {},
+    { signal, write = false, publishedOnly = false, turn: chatTurn = null, announce = () => {} } = {},
   ) {
     check(
       ['search', 'open', 'interact'].includes(tool),
@@ -674,6 +674,12 @@ export class World {
         check(doc, 'NOT_FOUND', 'Document not found.', 404);
         announce({ phase: 'working', step: 'open', subject: doc.title });
         if (doc.status === 'stub') {
+          check(
+            !publishedOnly,
+            'RECORD_PENDING',
+            'Open this record after the current request finishes to create its full text.',
+            409,
+          );
           if (!write && this.lib.runner) {
             // Re-read the committed head after entering the world's publication queue.
             return this.queue(() => this.invoke(identityId, sid, tool, args, queuedOptions));
@@ -729,10 +735,10 @@ export class World {
     }
   }
 
-  async citePages(identityId, value, options) {
+  async citePages(identityId, value) {
     const identity = await this.access.identity(identityId);
     const links = pageLinks(await this.load((await this.meta()).head), identity);
     await this.assertSameAccess(identity);
-    return links(value, options);
+    return links(value);
   }
 }

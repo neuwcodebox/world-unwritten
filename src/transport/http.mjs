@@ -217,6 +217,14 @@ export async function launchHttp({
           return json(res, 200, await jobs.find(world, sid, jobId, identity));
         }
         break;
+      case 'record':
+        if (method === 'POST') {
+          const result = await world.invoke(data.identity, data.sid, 'open', { id: data.id }, {
+            publishedOnly: true,
+          });
+          return json(res, 200, result);
+        }
+        break;
       case 'invoke':
         if (method === 'POST') {
           check(

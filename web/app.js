@@ -92,7 +92,7 @@ function oldSelection() {
   }
 }
 
-const views = mountViews({ button, invoke, prime });
+const views = mountViews({ button, invoke, openRecord, prime });
 const feed = el('feed');
 let paging = false;
 
@@ -651,6 +651,27 @@ async function restoreJob() {
 }
 
 el('check-job').onclick = pipe(() => state.job && followJob(scopeNow(), state.job));
+
+async function openRecord(id) {
+  if (!state.job || state.jobView?.tool === 'open') {
+    return invoke('open', { id });
+  }
+  if (loadingSession || !state.sid) {
+    return false;
+  }
+  const scope = scopeNow();
+  try {
+    const doc = await api(endpoint('/record'), { sid: scope.sid, identity: scope.identity, id });
+    if (sameScope(scope)) {
+      views.read(doc);
+    }
+  } catch (error) {
+    if (sameScope(scope) && !views.recordError(error.message)) {
+      errorEntry({ error: error.code, message: error.message });
+    }
+  }
+  return false;
+}
 
 async function invoke(tool, input) {
   if (state.job || loadingSession || !state.sid) {
