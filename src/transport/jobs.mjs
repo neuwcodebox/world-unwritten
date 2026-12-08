@@ -191,7 +191,7 @@ export function createJobManager({ runner, onError }) {
   async function playChat(world, job, { identity, input, announce }) {
     check(typeof input === 'string' && input.trim(), 'BAD_REQUEST', 'Enter a message.');
     const { sid, controller } = job;
-    const player = await world.access.identity(identity);
+    await world.access.identity(identity);
     const meta = await world.meta();
     const cwd = world.file('role-sessions/player/' + sid);
     await fs.mkdir(cwd, { recursive: true });
@@ -244,7 +244,7 @@ export function createJobManager({ runner, onError }) {
           job.answer = delta ? (job.answer ?? '') + delta : '';
         }
       },
-      prompt: 'User identity: ' + JSON.stringify(player.label) + '. The user says:\n' + input,
+      prompt: input,
     });
     check(draft, 'RUNNER_CONTRACT', 'The assistant returned no reply.', 502);
     const text = await world.citePages(identity, draft);

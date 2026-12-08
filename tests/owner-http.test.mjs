@@ -134,9 +134,13 @@ test('the owner can delete an idle world with its sessions and connections', asy
 });
 
 test('loopback interface, human-controlled assistant actions, and a real MCP client', async (t) => {
+  const message = 'Could you ask about the light?\nCheck the harbour log first.';
   const runner = {
     inspect: async () => ({ ready: true, mode: 'chatgpt' }),
-    async player({ onTool }) {
+    async player({ prompt, onTool }) {
+      assert.equal(prompt, message);
+      assert.equal((await onTool('open', { id: 'harbour-log' })).id, 'harbour-log');
+      await assert.rejects(onTool('open', { id: 'internal-note' }), { code: 'NOT_FOUND' });
       const r = await onTool('interact', { action: 'I send a question to Sandglass.' });
       assert.equal(r.status, 'declined');
       assert.match(r.text, /user declined this action.*not carried out/);
@@ -178,7 +182,7 @@ test('loopback interface, human-controlled assistant actions, and a real MCP cli
     sid,
     identity: 'visitor',
     tool: 'chat',
-    input: 'Could you ask about the light?',
+    input: message,
   });
   const jobRoute = '/api/jobs/' + job;
   const status = () => requestOwnerJson(app, jobRoute);

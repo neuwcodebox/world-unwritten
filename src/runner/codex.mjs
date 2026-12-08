@@ -333,7 +333,7 @@ export class CodexRunner {
         threadId: saved.threadId,
         includeTurns: true,
       });
-      return projectChat(thread.turns ?? []);
+      return projectChat(thread.turns ?? [], saved.firstUnwrappedTurnId);
     } finally {
       rpc.close();
       this.active.delete(rpc);
@@ -486,6 +486,9 @@ export class CodexRunner {
       turnId = started.turn.id;
       onTurn?.(turnId);
       if (!transaction) {
+        if (role === 'player') {
+          state.firstUnwrappedTurnId = previous?.firstUnwrappedTurnId ?? turnId;
+        }
         await writeJson(this.saved(key), state);
       }
 

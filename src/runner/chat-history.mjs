@@ -1,4 +1,4 @@
-const userPrompt = /^User identity: "(?:[^"\\]|\\.)*". The user says:\n/;
+const legacyPrompt = /^User identity: "(?:[^"\\]|\\.)*"\. The user says:\n/;
 
 function turnStartedAt(turn) {
   if (Number.isFinite(turn.startedAt)) {
@@ -12,14 +12,18 @@ function turnStartedAt(turn) {
   return 0;
 }
 
-export function projectChat(turns) {
+export function projectChat(turns, firstUnwrappedTurnId) {
+  let legacy = true;
   return turns.flatMap((turn) => {
+    if (turn.id === firstUnwrappedTurnId) {
+      legacy = false;
+    }
     const user = turn.items
       .find((item) => item.type === 'userMessage')
       ?.content?.filter((item) => item.type === 'text')
       .map((item) => item.text)
       .join('\n');
-    if (!user || !userPrompt.test(user)) {
+    if (!user || (legacy && !legacyPrompt.test(user))) {
       return [];
     }
 
@@ -33,7 +37,7 @@ export function projectChat(turns) {
       turn: turn.id,
       at: new Date(time).toISOString(),
     });
-    const rows = [row('user', user.replace(userPrompt, ''), started)];
+    const rows = [row('user', legacy ? user.replace(legacyPrompt, '') : user, started)];
     const reply =
       turn.status === 'completed'
         ? turn.items.findLast(
