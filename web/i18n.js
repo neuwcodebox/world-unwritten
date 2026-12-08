@@ -1,6 +1,6 @@
 const ko={
   'Skip to workspace':'작업 화면으로 건너뛰기','All worlds':'세계 목록','Language':'언어','Activity log':'활동 기록',
-  'World settings':'세계 설정','Worlds':'세계','New world':'새 세계','The Beacon Ledger':'등대의 기록','Try an example world':'예제 세계 열기',
+  'Table':'표','World settings':'세계 설정','Worlds':'세계','New world':'새 세계','The Beacon Ledger':'등대의 기록','Try an example world':'예제 세계 열기',
   'World workspace':'세계 작업 공간','Identity and session':'신원과 세션','Identity':'신원','Session':'세션','New session':'새 세션',
   'Workspace views':'화면 선택','Chat':'대화','Records':'기록','Actions':'행동','Exploration':'탐색','Session entries':'세션 내용',
   'Approve action?':'이대로 진행할까요?','Decline':'거절','Approve':'승인','Check status':'상태 확인','Message':'메시지','Stop':'중지',

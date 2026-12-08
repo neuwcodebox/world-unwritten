@@ -1,6 +1,7 @@
 import {el,text,clear} from './dom.js';
 import {t,localDate} from './i18n.js';
 import {partitionHistory,references} from './history.js';
+import {tableAt} from './markdown-table.js';
 
 export function icon(name){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -84,25 +85,50 @@ export function mountViews({button,invoke,prime}){
       else node.append(document.createTextNode(part));
     }
   }
+  function renderTable({headers,alignment,rows}){
+    const wrap=text('div','','prose-table');
+    wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',t('Table'));
+    const table=document.createElement('table');
+    const row=(parent,values,header=false)=>{
+      const tr=parent.insertRow();
+      values.forEach((value,i)=>{
+        const cell=document.createElement(header?'th':'td');
+        if(header)cell.scope='col';
+        cell.className='align-'+alignment[i];inline(cell,value);tr.append(cell);
+      });
+    };
+    row(table.createTHead(),headers,true);
+    if(rows.length){const body=table.createTBody();for(const values of rows)row(body,values);}
+    wrap.append(table);return wrap;
+  }
   function prose(value){
-    const body=text('div','','prose');
-    for(const block of String(value).trim().split(/\n\s*\n/)){
-      const lines=block.split('\n');
-      let list;
-      for(const line of lines){
-        const head=line.match(/^#{1,6}\s+(.*)/);
-        const item=line.match(/^([-*]|\d+\.)\s+(.*)/);
-        if(item){
-          const tag=/^\d/.test(item[1])?'OL':'UL';
-          if(list?.tagName!==tag){list=document.createElement(tag.toLowerCase());body.append(list);}
-          const li=text('li','');inline(li,item[2]);list.append(li);continue;
-        }
-        list=null;
-        if(head){const h=text('h3','');inline(h,head[1]);body.append(h);continue;}
-        const prior=body.lastElementChild;
-        if(prior?.tagName==='P'&&line!==lines[0]){prior.append(document.createElement('br'));inline(prior,line);}
-        else if(line.trim()){const p=text('p','');inline(p,line);body.append(p);}
+    const body=text('div','','prose'), lines=String(value).replace(/\r\n?/g,'\n').split('\n');
+    let list,paragraph;
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i];
+      if(!line.trim()){list=paragraph=null;continue;}
+      const fence=line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if(fence){
+        const code=[], marker=fence[1];
+        const end=new RegExp('^ {0,3}'+marker[0]+'{'+marker.length+',}\\s*$');
+        while(++i<lines.length&&!end.test(lines[i]))code.push(lines[i]);
+        const block=document.createElement('pre');block.append(text('code',code.join('\n')));body.append(block);
+        list=paragraph=null;continue;
       }
+      const table=tableAt(lines,i);
+      if(table){body.append(renderTable(table));i=table.next-1;list=paragraph=null;continue;}
+      const head=line.match(/^#{1,6}\s+(.*)/);
+      const item=line.match(/^([-*]|\d+\.)\s+(.*)/);
+      if(item){
+        const tag=/^\d/.test(item[1])?'OL':'UL';
+        if(list?.tagName!==tag){list=document.createElement(tag.toLowerCase());body.append(list);}
+        const li=text('li','');inline(li,item[2]);list.append(li);paragraph=null;continue;
+      }
+      list=null;
+      if(head){const h=text('h3','');inline(h,head[1]);body.append(h);paragraph=null;continue;}
+      if(!paragraph){paragraph=text('p','');body.append(paragraph);}
+      else paragraph.append(document.createElement('br'));
+      inline(paragraph,line);
     }
     return body;
   }
