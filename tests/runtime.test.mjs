@@ -10,7 +10,7 @@ import { toolServer } from '../src/transport/mcp.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Library } from '../src/core/world.mjs';
-import { digest, Fault, writeJson } from '../src/core/files.mjs';
+import { append, digest, Fault, writeJson } from '../src/core/files.mjs';
 import { launchHttp } from '../src/transport/http.mjs';
 import { jobReceipts } from '../src/transport/jobs.mjs';
 import { fullText, hybrid } from '../src/core/search.mjs';
@@ -130,7 +130,7 @@ test('relaunch on a different port restores the selected world, non-default iden
   await w.access.addIdentity({identity:'librarian',label:'Librarian',roles:['archive']});
   const sid=await w.newSession('librarian');
   await w.newSession('librarian');
-  await w.recordChat('librarian',sid,{role:'user',text:'Continue my archive investigation.'});
+  await append(w.file(`sessions/${sid}/chat.jsonl`),{at:new Date().toISOString(),role:'user',text:'Continue my archive investigation.'});
   const first=await launchHttp({library:lib});
   const call=(app,url,body,key=app.owner)=>fetch(app.origin+url,{
     method:body===undefined?'GET':'POST',headers:{'x-world-owner':key,'content-type':'application/json'},
@@ -311,9 +311,9 @@ test('semantic errors are explicit, and requested text-only mode and cancellatio
   await assert.rejects(work,e=>e===reason);
 });
 
-test('older tool records are available instead of being silently clipped',async t=>{
-  const {w,sid}=await harness(t);
-  for(let n=0;n<105;n++)await w.recordChat('visitor',sid,{role:'user',text:'Line '+n});
+test('older Codex chat entries are available instead of being silently clipped',async t=>{
+  const rows=Array.from({length:105},(_,n)=>({role:'user',text:'Line '+n,at:new Date(n).toISOString()}));
+  const {w,sid}=await harness(t,{playerHistory:async()=>rows});
   const newest=await w.eventPage(sid,'visitor','chat');
   assert.equal(newest.rows.length,100);assert.equal(newest.before,5);
   const oldest=await w.eventPage(sid,'visitor','chat',newest.before);
@@ -374,10 +374,15 @@ test('live job reports observed stages, and a stopped engine is not a slow or us
 
 test('a new view recovers pending approval and consistent outcome without replaying the action',async t=>{
   let executions=0;
-  const runner={async player({onTool,signal}){
-    const action=await onTool('interact',{action:'I ask after the ferry.'},signal);
-    return action.status==='declined'?'No action taken.':'A reply arrived.';
-  },async master({cwd}){
+  const chat=[];
+  const runner={async player({onTool,signal,onTurn}){
+    onTurn('native-turn');
+    chat.push({role:'user',text:'Ask after the ferry.',turn:'native-turn',at:new Date().toISOString()});
+    const action=await onTool('interact',{action:'I ask after the ferry.'},signal,'native-turn');
+    const text=action.status==='declined'?'No action taken.':'A reply arrived.';
+    chat.push({role:'assistant',text,turn:'native-turn',at:new Date().toISOString()});
+    return text;
+  },playerHistory:async()=>chat,async master({cwd}){
     executions++;
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'A reply arrived.',refs:[]});
   }};
@@ -409,6 +414,8 @@ test('a new view recovers pending approval and consistent outcome without replay
     const done=await waitFor(lookup,v=>v.finished);
     assert.equal(done.phase,'complete');assert.equal(executions,1);
     assert.equal((await w.events(sid,'visitor','chat')).at(-1).text,'A reply arrived.');
+    assert.equal((await w.events(sid,'visitor')).at(-1).turn,'native-turn');
+    await assert.rejects(fs.stat(w.file(`sessions/${sid}/chat.jsonl`)),{code:'ENOENT'});
     await app.close();app=await launchHttp({library:new Library(lib.root,runner,{lexicalOnly:true}),runner});
     const [,archived]=await api(lookup);
     assert.equal(archived.id,job);assert.equal(archived.phase,'complete');assert.equal(archived.finished,true);
@@ -478,24 +485,23 @@ test('the owner can list connections by name without exposing any token or diges
   assert.equal(revoked,granted.credential);assert.deepEqual(await w.access.credentials('visitor'),[]);
 });
 
-test('master can read the active conversation including the current user turn without injecting or publishing it', async t=>{
+test('built-in chat sends per-tool purpose but does not copy a transcript to the master',async t=>{
   const samples=[];
+  const context='Need the cumulative gauge change between the two dates, not today’s reading.';
   const runner={
     async player({prompt,onTool}){
-      if(prompt.includes('그럼 얼마나 올랐어요?'))await onTool('search',{query:'한국 연안 1993년부터 2053년 누적 상승 폭'});
-      return '기록을 확인했습니다.';
+      if(prompt.includes('How much did it rise?'))await onTool('search',{query:'coastal gauge tables',context});
+      return 'I checked the records.';
     },
     async master({cwd,prompt,key}){
-      const raw=await fs.readFile(path.join(cwd,'exchange/session-chat.jsonl'),'utf8');
-      samples.push({rows:raw.trim()?raw.trim().split('\n').map(line=>JSON.parse(line)):[],prompt,key});
+      const {request}=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
+      samples.push({request,prompt,key});
       await fs.readFile(path.join(cwd,'exchange/session-history.jsonl'),'utf8');
+      await assert.rejects(fs.readFile(path.join(cwd,'exchange/session-chat.jsonl')), {code:'ENOENT'});
       await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
     },
   };
   const {lib,w,sid}=await harness(t,runner);
-  const other=await w.newSession('visitor');
-  const empty=await w.newSession('visitor');
-  await w.recordChat('visitor',other,{role:'user',text:'Unrelated session marker'});
   const app=await launchHttp({library:lib,runner});
   try{
     const {id:worldId}=await w.meta();
@@ -503,29 +509,17 @@ test('master can read the active conversation including the current user turn wi
       headers:{'x-world-owner':app.owner,'content-type':'application/json'},
       ...(body?{method:'POST',body:JSON.stringify(body)}:{}),
     }).then(async r=>{assert.ok(r.ok);return r.json();});
-    const play=async input=>{
-      const {job}=await request('/api/worlds/'+worldId+'/invoke',{sid,identity:'visitor',tool:'chat',input});
-      for(let i=0;i<100;i++){
-        const result=await request('/api/jobs/'+job);
-        if(result.finished){assert.equal(result.phase,'complete');return;}
-        await new Promise(r=>setTimeout(r,10));
-      }
-      assert.fail('Chat did not finish');
-    };
-    const first='한국 연안에서 1993년부터 2053년까지를 비교해 주세요.';
-    await play(first);
-    assert.equal(samples.length,0);
-    await play('그럼 얼마나 올랐어요?');
-    assert.deepEqual(samples[0].rows.map(({role,text})=>[role,text]),[
-      ['user',first],['assistant','기록을 확인했습니다.'],['user','그럼 얼마나 올랐어요?'],
-    ]);
-    assert.doesNotMatch(samples[0].prompt,/1993|얼마나/);
-    await w.invoke('visitor',other,'interact',{action:'Check the harbor again.'});
-    assert.deepEqual(samples[1].rows.map(row=>row.text),['Unrelated session marker']);
-    await w.invoke('visitor',empty,'interact',{action:'Check a different harbor.'});
-    assert.deepEqual(samples[2].rows,[]);
-    assert.equal(new Set(samples.map(x=>x.key)).size,1);
-    await assert.rejects(fs.stat(w.file('revisions/'+(await w.meta()).head+'/exchange/session-chat.jsonl')),{code:'ENOENT'});
-    await assert.rejects(fs.stat(w.file('staging/master')), {code:'ENOENT'});
+    const {job}=await request('/api/worlds/'+worldId+'/invoke',{sid,identity:'visitor',tool:'chat',input:'How much did it rise?'});
+    for(let i=0;i<100;i++){
+      const result=await request('/api/jobs/'+job);
+      if(result.finished){assert.equal(result.phase,'complete');break;}
+      if(i===99)assert.fail('Chat did not finish');
+      await new Promise(r=>setTimeout(r,10));
+    }
+    assert.equal(samples.length,1);
+    assert.equal(samples[0].request.searches[0].context,context);
+    assert.equal(samples[0].request.searches[0].query,'coastal gauge tables');
+    assert.doesNotMatch(samples[0].prompt,/How much/);
+    await assert.rejects(fs.stat(w.file(`sessions/${sid}/chat.jsonl`)),{code:'ENOENT'});
   }finally{await app.close();}
 });

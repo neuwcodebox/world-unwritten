@@ -21,7 +21,7 @@ export function jobStatus(job){
   const now=job.finished??Date.now();
   return {id:job.id,tool:job.kind,phase:job.phase,pending:job.pending,result:job.result,finished:job.finished!==null,
     role:job.role,step:job.step,activity:job.activity??[],elapsedMs:now-job.startedAt,activityAgeMs:now-job.updatedAt,
-    ...(!job.finished?{request:job.request}:{})};
+    ...(job.turn?{turn:job.turn}:{}),...(!job.finished?{request:job.request}:{})};
 }
 
 // Receipts prevent replay after a restart. The tool record/chat remains the
@@ -93,28 +93,26 @@ export function createJobManager({runner,onError}){
     const cwd=world.file(`role-sessions/player/${sid}`);
     await fs.mkdir(cwd,{recursive:true});
     await fs.copyFile(fileURLToPath(new URL('../../templates/world/assistant-instructions.md',import.meta.url)),path.join(cwd,'AGENTS.md'));
-    await world.recordChat(identity,sid,{role:'user',text:input,turn:job.id});
 
-    async function onTool(name,input,signal=controller.signal){
+    async function onTool(name,input,signal=controller.signal,turn=job.turn??job.id){
       const {roles}=await world.access.identity(identity);
       const scope=JSON.stringify([meta.id,sid,identity,[...roles].sort()]);
       return playerTools.invoke(name,input,async (tool,args)=>{
         if(tool==='interact'){
           check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Invalid action.');
-          if(!await serveApprove(job,args.action,signal))
+          if(!await serveApprove(job,args.context?`${args.action}\n\n${args.context}`:args.action,signal))
             return {status:'declined',message:'The user declined this action. It was not carried out.'};
         }
-        return world.invoke(identity,sid,tool,args,{signal,announce,turn:job.id});
+        return world.invoke(identity,sid,tool,args,{signal,announce,turn});
       },scope);
     }
 
     const draft=await runner.player({
-      key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:controller.signal,announce,onTool,
+      key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:controller.signal,announce,onTool,onTurn:turn=>{job.turn=turn;},
       prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
     });
     check(draft,'RUNNER_CONTRACT','The assistant returned no reply.',502);
     const text=await world.citePages(identity,draft);
-    await world.recordChat(identity,sid,{role:'assistant',text,turn:job.id});
     return {text};
   }
 

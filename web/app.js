@@ -147,7 +147,7 @@ function renderJob(){
   for(const tab of tabButtons)tab.classList.toggle('has-work',Boolean(view&&!view.finished&&view.phase!=='unavailable'&&view.tool===tab.dataset.mode&&!visible));
   if(!visible)parkApproval();
   const anchor=views.progress(visible?view:null,{
-    requestVisible:visible&&state.history.chat.some(row=>row.turn===view.id&&row.role==='user'),
+    requestVisible:visible&&state.history.chat.some(row=>row.turn===(view.turn??view.id)&&row.role==='user'),
   });
   if(view?.pending&&!view.finished){
     if(anchor&&approval.parentElement!==anchor)anchor.append(approval);

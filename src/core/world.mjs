@@ -2,12 +2,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { atomic, append, check, digest, Fault, history, historyPage, id, manifest, readJson, withQueue, writeJson } from './files.mjs';
+import { atomic, append, check, digest, Fault, historyPage, id, manifest, readJson, withQueue, writeJson } from './files.mjs';
 import { canRead, describe, docsAt, Embedder, hybrid, pageLinks, parseSearch, recordId } from './search.mjs';
 
 import { WorldAccess } from './access.mjs';
 import { runSteward } from './steward.mjs';
 import { SearchReviews } from './search-review.mjs';
+
+function toolContext(args){
+  if(args.context===undefined)return undefined;
+  check(typeof args.context==='string'&&args.context.trim(),'BAD_REQUEST','Context must be nonempty text.');
+  return args.context.trim();
+}
 
 const template = fileURLToPath(new URL('../../templates/world/',import.meta.url));
 const slug = s => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,45);
@@ -170,12 +176,20 @@ export class World {
     return rows.sort((a,b)=>b.created.localeCompare(a.created));
   }
   async events(sid,identityId,kind='events'){
-    await this.session(sid,identityId);return history(this.file(`sessions/${sid}/${kind==='chat'?'chat':'events'}.jsonl`),100);
+    return (await this.eventPage(sid,identityId,kind)).rows;
+  }
+  async #chatPage(sid,before){
+    if(before===0)return {rows:[],before:null};
+    const {id}=await this.meta();
+    const chat=await this.lib.runner?.playerHistory?.(`player:${id}:${sid}`);
+    if(!chat?.length)return historyPage(this.file(`sessions/${sid}/chat.jsonl`),100,before);
+    const end=Math.min(before??chat.length,chat.length),start=Math.max(0,end-100);
+    return {rows:chat.slice(start,end),before:start||null};
   }
   async eventPage(sid,identityId,kind,before){
     const identity=await this.access.identity(identityId);await this.session(sid,identityId);
     check(before===undefined||Number.isSafeInteger(before)&&before>=0,'BAD_REQUEST','Invalid history cursor.');
-    const page=await historyPage(this.file(`sessions/${sid}/${kind==='chat'?'chat':'events'}.jsonl`),100,before);
+    const page=kind==='chat'?await this.#chatPage(sid,before):await historyPage(this.file(`sessions/${sid}/events.jsonl`),100,before);
     if(!page.rows.length)return page;
     const links=pageLinks(await this.load((await this.meta()).head),identity);
     const preview=doc=>doc.snippet==null?doc:{...doc,snippet:links(doc.snippet,{plain:true})};
@@ -220,7 +234,7 @@ export class World {
           const mode=!terms?'browse':this.lib.lexicalOnly?'text-only':'hybrid';
           check(!offset||!args.mode||args.mode===mode,'STALE_SEARCH','Search mode changed. Start the search again.',409);
           announce({phase:'working',step:'search',subject:terms||filters.section||filters.site||null});
-          result=await this.searchReviews.complete({identity,sid,chatTurn,signal,announce,query:args.query,terms,filters,offset,docs,revision});
+          result=await this.searchReviews.complete({identity,sid,chatTurn,signal,announce,query:args.query,context:toolContext(args),terms,filters,offset,docs,revision});
           revision=result.revision;
         }
         if(tool==='open'){
@@ -242,7 +256,8 @@ export class World {
         if(tool==='interact'){
           check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Enter one natural-language action.');
           check(this.lib.runner,'RUNNER_UNAVAILABLE','Codex is required to process this action.',503);
-          const turn=await runSteward(this,meta,identity,sid,{tool,action:args.action},signal,announce);
+          const context=toolContext(args);
+          const turn=await runSteward(this,meta,identity,sid,{tool,action:args.action,...(context?{context}:{})},signal,announce);
           revision=turn.revision;const available=await this.load(revision);
           const links=pageLinks(available,identity);
           result={status:turn.result.status,text:links(turn.result.text),documents:(turn.result.refs??[]).flatMap(ref=>{
@@ -266,7 +281,5 @@ export class World {
     await this.assertSameAccess(identity);
     return links(value);
   }
-  async recordChat(identity,sid,message){
-    await this.session(sid,identity);await append(this.file(`sessions/${sid}/chat.jsonl`),{...message,at:new Date().toISOString()});
-  }
+
 }

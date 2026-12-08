@@ -5,8 +5,8 @@ import { runSteward } from './steward.mjs';
 // Collect parallel tool calls from the same conversation turn without delaying
 // published reads or cursor pages.
 const collectMs=40;
-function searchKey({terms,filters}){
-  return JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null]);
+function searchKey({terms,filters,context}){
+  return JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null,context??null]);
 }
 const response=(out,revision,scoped,reviewed=false,absent=false)=>({...out,revision,
   ...(scoped?{availability:out.results.length?'available':absent?'absent':reviewed?'unconfirmed':'not_indexed'}:{}),
@@ -31,7 +31,7 @@ export class SearchReviews {
           this.world.queue(()=>this.flush(entries)).catch(error=>entries.forEach(x=>x.reject(error)));
         },collectMs);
       }
-      this.pending.get(group).push({query:call.query,terms,filters,signal,announce:call.announce,identity,sid,listing,scoped,resolve,reject});
+      this.pending.get(group).push({query:call.query,context:call.context,terms,filters,signal,announce:call.announce,identity,sid,listing,scoped,resolve,reject});
     }),signal);
   }
   async flush(entries){
@@ -62,7 +62,7 @@ export class SearchReviews {
       if(!ready.length)return;
       activeCalls=ready.flatMap(row=>row.calls);active();signal.throwIfAborted();
       const searches=ready.map(({id,call,out})=>({
-        id,query:call.query,matches:out.results,
+        id,query:call.query,matches:out.results,...(call.context?{context:call.context}:{}),
         ...(Object.keys(call.filters).length?{scope:{terms:call.terms,...call.filters}}:{}),
         ...(call.listing?{discover:'listing'}:{}),
       }));

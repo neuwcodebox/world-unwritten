@@ -4,6 +4,7 @@ import { Fault, digest, readJson, writeJson } from '../core/files.mjs';
 
 import { AppServerRpc } from './app-server-rpc.mjs';
 import { codexCommand } from './launch.mjs';
+import { projectChat } from './chat-history.mjs';
 import { dynamicTools, toolError } from '../core/tool-contract.mjs';
 
 const CLEAN={web_search:'disabled',features:{shell_tool:false,apps:false,plugins:false,unified_exec:false,multi_agent:false}};
@@ -53,12 +54,22 @@ export class CodexRunner {
     }finally{rpc.close();this.active.delete(rpc);}
   }
   saved(key){return path.join(this.state,'threads',digest(key)+'.json');}
+  async playerHistory(key){
+    const saved=await readJson(this.saved(key),null);
+    if(!saved?.threadId)return [];
+    const rpc=await this.connection('player');
+    try{
+      await rpc.init();
+      const {thread}=await rpc.call('thread/read',{threadId:saved.threadId,includeTurns:true});
+      return projectChat(thread.turns??[]);
+    }finally{rpc.close();this.active.delete(rpc);}
+  }
   async reset(key){await fs.rm(this.saved(key),{force:true});}
   master(o){return this.run({...o,role:'master'});}
   actor(o){return this.run({...o,role:'actor'});}
   player(o){return this.run({...o,role:'player'});}
   close(){for(const p of this.active)p.close();}
-  async run({role,key,cwd,model,effort,prompt,signal,transaction,onTool,announce=()=>{}}){
+  async run({role,key,cwd,model,effort,prompt,signal,transaction,onTool,onTurn,announce=()=>{}}){
     signal?.throwIfAborted();
     announce({phase:'starting',role});
     const rpc=await this.connection(role);
@@ -113,7 +124,7 @@ export class CodexRunner {
       rpc.handler=async params=>{
         if(params.threadId!==threadId||role!=='player'||!dynamicTools.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
         playerToolCalls++;
-        try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
+        try{const result=await onTool(params.tool,params.arguments,work.signal,params.turnId);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
         catch(e){return {success:false,contentItems:[{type:'inputText',text:toolError(e).message}]};}
         finally{if(--playerToolCalls===0&&!work.signal.aborted)announce({phase:'thinking',role});}
       };
@@ -143,7 +154,7 @@ export class CodexRunner {
       const started=await rpc.call('turn/start',{threadId,input:[{type:'text',text:prompt,text_elements:[]}],
         ...(runModel?{model:runModel}:{}),...(runEffort?{effort:runEffort}:{}),
         ...(role!=='master'?{environments:[],permissions:'world-observer'}:{})},null);
-      turnId=started.turn.id;
+      turnId=started.turn.id;onTurn?.(turnId);
       if(!transaction)await writeJson(this.saved(key),state);
       const finished=await completion;
       if(finished.status==='interrupted')throw new Fault('RUNNER_STOPPED','Codex reported that the turn stopped.',502);

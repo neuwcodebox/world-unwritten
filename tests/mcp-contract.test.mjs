@@ -42,8 +42,10 @@ async function fixture(t, runner) {
 }
 
 test('HTTP and stdio expose the same minimal tool schemas and semantic results', async t => {
+  const received=[];
   const runner = {
     async master({ cwd }) {
+      received.push(JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8')).request);
       for (let i = 0; i < 11; i++) await fs.writeFile(path.join(cwd, 'content', 'harbor-' + i + '.md'), mockRecord(i));
       await writeJson(path.join(cwd, 'exchange/result.json'), { status: 'done', text: 'The clerk shared the logs.', refs: ['harbor-0'] });
     },
@@ -58,17 +60,20 @@ test('HTTP and stdio expose the same minimal tool schemas and semantic results',
   const listed = (await http.listTools()).tools;
   assert.deepEqual((await cli.listTools()).tools, listed);
   assert.deepEqual(listed.map(x => x.name), ['search', 'open', 'interact']);
-  for (const [i, expected] of [['query', 'scope', 'cursor'], ['id'], ['action']].entries()) {
+  for (const [i, expected] of [['context', 'query', 'scope', 'cursor'], ['id'], ['action','context']].entries()) {
     assert.deepEqual(Object.keys(listed[i].inputSchema.properties), expected);
     assert.deepEqual(Object.keys(dynamicTools[i].inputSchema.properties), expected);
     assert.ok(listed[i].outputSchema);
   }
 
-  const action = await http.callTool({ name: 'interact', arguments: { action: 'I ask the harbor clerk for the logs.' } });
+  const action = await http.callTool({ name: 'interact', arguments: { action: 'I ask the harbor clerk for the logs.', context:'The insurance forms cite the original departure.' } });
   assert.equal(action.structuredContent.status, 'done');
+  assert.equal(received[0].context,'The insurance forms cite the original departure.');
   assert.equal(action.structuredContent.records[0].id, 'harbor-0');
   assert.deepEqual(Object.keys(action.structuredContent), ['status', 'text', 'records']);
-  const firstHttp = await http.callTool({ name: 'search', arguments: { query: 'harbor' } });
+  const firstHttp = await http.callTool({ name: 'search', arguments: { query: 'harbor', context:'Look for departure dates, not arrival dates.' } });
+  assert.equal(received[1].searches[0].context,'Look for departure dates, not arrival dates.');
+  assert.equal(received[1].searches[0].query,'harbor');
   const firstStdio = await cli.callTool({ name: 'search', arguments: { query: 'harbor' } });
   for (const [client, first] of [[http, firstHttp], [cli, firstStdio]]) {
     assert.deepEqual(Object.keys(first.structuredContent), ['results', 'nextCursor']);

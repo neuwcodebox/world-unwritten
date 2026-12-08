@@ -24,12 +24,11 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
     const command=(...args)=>[process.execPath,cli,...args].map(x=>JSON.stringify(x)).join(' ');
     const previewCommand=command('preview',draft,requestFile),validateCommand=command('validate',draft);
     await writeJson(requestFile,{request,identity,roles,identities,previewCommand,validateCommand,lexicalOnly:world.lib.lexicalOnly,modelCache:path.join(world.lib.root,'.cache')});
-    for(const [source,target] of [['events.jsonl','session-history.jsonl'],['chat.jsonl','session-chat.jsonl']]){
-      await fs.copyFile(world.file(`sessions/${sid}/${source}`),path.join(exchanges,target)).catch(async error=>{
-        if(error.code!=='ENOENT')throw error;
-        await atomic(path.join(exchanges,target),'');
-      });
-    }
+    const historyFile=path.join(exchanges,'session-history.jsonl');
+    await fs.copyFile(world.file(`sessions/${sid}/events.jsonl`),historyFile).catch(async error=>{
+      if(error.code!=='ENOENT')throw error;
+      await atomic(historyFile,'');
+    });
     let result, prompt=request.tool==='search'
       ?'Review the search entries in exchange/request.json together, using the search contract in AGENTS.md.'
       :'Handle the new request in exchange/request.json.';

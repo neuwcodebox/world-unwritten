@@ -29,6 +29,7 @@ export const toolDefinitions = {
     title: 'Search records',
     description: 'Search pages by keywords, or omit query to browse titles. Scope by site, nested section or publication year. Open a returned page to read it.',
     inputSchema: z.strictObject({
+      context: nonBlank.optional().describe('Briefly explain what the user is trying to find out or what an earlier reference means when the query alone is not enough. Include only relevant details, not the full conversation.'),
       query: nonBlank.optional().describe('Words or a phrase to find. Omit to list titles in newest-first order.'),
       scope: z.strictObject({
         site: nonBlank.optional().describe('Site or publication name from a page.'),
@@ -60,6 +61,7 @@ export const toolDefinitions = {
     description: 'Carry out one concrete action the user wants to take, such as “I ask the harbor clerk whether the ferry returned.” State who or what the action concerns. Use search or open instead if the user only wants to inspect existing records. Do not take an action the user has not requested.',
     inputSchema: z.strictObject({
       action: nonBlank.describe('One intended action in natural language, written from the acting person’s point of view.'),
+      context: nonBlank.optional().describe('Briefly supply the purpose or earlier facts needed to interpret this action, such as which person or document the user meant. Do not add other actions or include the full conversation.'),
     }),
     outputSchema: z.strictObject({
       status: z.enum(['done', 'clarify', 'blocked', 'declined']).describe('done: handled; clarify: ask the user for the missing detail; blocked: could not be carried out; declined: the user declined the action.'),
@@ -129,7 +131,7 @@ export function createToolContract() {
           bits.push('year:'+year(fromYear)+'..'+year(toYear));
         }
         const query=bits.join(' ');
-        const data = await call(name, { query, ...(cursor ? decode(cursor, scope, query) : {}) });
+        const data = await call(name, { query, ...(cursor ? decode(cursor, scope, query) : input.context ? {context:input.context.trim()} : {}) });
         result = {
           results: data.mode==='browse'?data.results.map(({title,url})=>({title,url})):data.results.map(recordPreview),
           ...(data.availability?{availability:data.availability}:{}),

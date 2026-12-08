@@ -132,16 +132,16 @@ test('different sessions keep separate master turns even under concurrent search
   const turns=[];
   const runner={async master({cwd}){
     const {request}=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
-    const chat=await fs.readFile(path.join(cwd,'exchange/session-chat.jsonl'),'utf8');
+    const chat=await fs.readFile(path.join(cwd,'exchange/session-history.jsonl'),'utf8');
     turns.push({chat,queries:request.searches.map(x=>x.query)});
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
   }};
   const world=await new Library(root,runner,{lexicalOnly:true}).create({title:'Coast',example:true});
   const a=await world.newSession('visitor'),b=await world.newSession('visitor');
-  await world.recordChat('visitor',a,{role:'user',text:'session-a-marker'});
-  await world.recordChat('visitor',b,{role:'user',text:'session-b-marker'});
+  await world.invoke('visitor',a,'open',{id:'harbour-log'});
+  await world.invoke('visitor',b,'open',{id:'witness'});
   await Promise.all([world.invoke('visitor',a,'search',{query:'glass'}),world.invoke('visitor',b,'search',{query:'moon'})]);
   assert.equal(turns.length,2);
   const {chat}=turns.find(turn=>turn.queries.includes('glass'));
-  assert.match(chat,/session-a-marker/);assert.doesNotMatch(chat,/session-b-marker/);
+  assert.deepEqual(chat.trim().split("\n").map(line=>JSON.parse(line).input.id),["harbour-log"]);
 });
