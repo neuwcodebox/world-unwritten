@@ -96,7 +96,7 @@
   <div id="events" class="dialog-content events"></div>
 </dialog>
 <dialog id="settings-dialog" aria-labelledby="settings-title">
-  <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button id="close-settings" class="quiet" type="button" aria-label="Close settings">×</button></div>
+  <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button id="close-settings" class="icon-button" type="button" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <nav class="settings-nav" aria-label="Settings sections">
     <button type="button" data-settings="world" class="quiet" aria-pressed="true">World</button>
     <button type="button" data-settings="agents" class="quiet" aria-pressed="false">AI models</button>
@@ -111,54 +111,43 @@
           <label class="setting-row"><span>Starting point</span><textarea name="seed" rows="5" required></textarea></label>
           <label class="setting-row"><span>Generation rules</span><textarea name="policy" rows="4"></textarea></label>
         </div>
-        <div class="settings-actions"><button id="reload-definition" class="quiet" type="button" hidden>Load current version</button><button>Save changes</button></div>
+        <div class="settings-actions"><button id="reload-definition" class="secondary" type="button" hidden>Load current version</button><button>Save changes</button></div>
       </form>
     </section>
     <section data-panel="agents" hidden>
-      <div class="settings-group">
-        <div class="setting-row"><h3>Codex</h3><div class="settings-tools"><button id="doctor" class="quiet" type="button">Check login</button><button id="model-catalog" class="quiet" type="button">List models</button></div></div>
-        <p id="doctor-output" class="settings-result helper" role="status"></p>
-      </div>
-      <datalist id="models"></datalist><datalist id="master-efforts"></datalist><datalist id="player-efforts"></datalist>
       <form id="set-agents" class="settings-stack">
         <fieldset class="settings-group"><legend>Master</legend>
-          <label class="setting-row"><span>Model</span><input name="masterModel" list="models" maxlength="100" placeholder="Codex default"></label>
-          <label class="setting-row"><span>Reasoning effort</span><input name="masterEffort" list="master-efforts" maxlength="48" placeholder="Default"></label>
+          <label class="setting-row"><span>Model</span><select name="masterModel"><option value="">Codex default</option></select></label>
+          <label class="setting-row"><span>Reasoning effort</span><select name="masterEffort"><option value="">Default</option></select></label>
         </fieldset>
         <fieldset class="settings-group"><legend>Assistant</legend>
-          <label class="setting-row"><span>Model</span><input name="playerModel" list="models" maxlength="100" placeholder="Codex default"></label>
-          <label class="setting-row"><span>Reasoning effort</span><input name="playerEffort" list="player-efforts" maxlength="48" placeholder="Default"></label>
+          <label class="setting-row"><span>Model</span><select name="playerModel"><option value="">Codex default</option></select></label>
+          <label class="setting-row"><span>Reasoning effort</span><select name="playerEffort"><option value="">Default</option></select></label>
         </fieldset>
+        <div class="settings-group settings-section-title">
+          <div class="setting-row"><span>Codex login</span><div class="settings-stack">
+            <p id="codex-status" role="status"></p>
+            <div id="codex-retry-row" hidden><button id="codex-retry" class="secondary" type="button">Check again</button></div>
+          </div></div>
+        </div>
         <div class="settings-actions"><button>Save models</button></div>
       </form>
     </section>
     <section data-panel="access" hidden>
       <form id="edit-roles" class="settings-stack">
         <div class="settings-group">
-          <label class="setting-row"><span>Explorer</span><select id="access-identity" name="identity" required></select></label>
-          <div class="setting-row"><span id="roles-label">Record access roles</span><div class="role-options" id="edit-role-options" role="group" aria-labelledby="roles-label"></div></div>
+          <div class="setting-row"><label for="access-identity">Explorer</label><div class="setting-inline">
+            <select id="access-identity" name="identity" required></select><button id="add-explorer" type="button" class="secondary">Add explorer</button>
+          </div></div>
         </div>
-        <div class="settings-actions"><button type="button" id="connect-explorer" class="quiet">Connect external AI</button><button>Save roles</button></div>
+        <section class="settings-stack" aria-labelledby="roles-label">
+          <div class="settings-section-title settings-section-heading">
+            <h3 id="roles-label">Record access roles</h3><button id="add-role" type="button" class="secondary">Add role</button>
+          </div>
+          <div class="role-options" id="edit-role-options" role="group" aria-labelledby="roles-label"></div>
+        </section>
+        <div class="settings-actions" id="save-roles-row"><button id="save-roles" disabled>Save roles</button></div>
       </form>
-      <details class="settings-details"><summary>Add an explorer</summary>
-        <form id="new-identity" class="settings-stack">
-          <div class="settings-group">
-            <label class="setting-row"><span>Display name</span><input name="label" maxlength="100" required placeholder="Archivist"></label>
-            <div class="setting-row"><span id="new-roles-label">Record access roles</span><div class="role-options" id="new-role-options" role="group" aria-labelledby="new-roles-label"></div></div>
-          </div>
-          <details class="settings-details settings-advanced"><summary>Custom ID (optional)</summary><label class="setting-row"><span>Explorer ID</span><input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" placeholder="archivist"></label></details>
-          <div class="settings-actions"><button>Add explorer</button></div>
-        </form>
-      </details>
-      <details class="settings-details"><summary>Add a role</summary>
-        <form id="new-role" class="settings-stack">
-          <div class="settings-group">
-            <label class="setting-row"><span>Role name</span><input name="label" maxlength="100" required placeholder="Archive staff"></label>
-            <label class="setting-row"><span>Role ID</span><input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label>
-          </div>
-          <div class="settings-actions"><button>Add role</button></div>
-        </form>
-      </details>
     </section>
     <section data-panel="mcp" hidden>
       <form id="issue-credential" class="settings-stack">
@@ -169,21 +158,44 @@
         <div class="settings-actions"><button id="issue">Create connection</button></div>
       </form>
       <section id="credential-box" hidden class="settings-stack" aria-labelledby="credential-title">
-        <h3 id="credential-title" class="settings-section-title">Streamable HTTP</h3>
+        <h3 id="credential-title" class="settings-section-title">Connection details</h3>
         <div class="settings-group">
-          <div class="setting-row"><label for="credential-url">Local MCP address</label><div class="setting-copy"><input id="credential-url" type="text" readonly><button id="copy-mcp-url" type="button" class="quiet">Copy address</button></div></div>
-          <div class="setting-row"><label for="credential-token">Bearer token</label><div class="setting-copy"><input id="credential-token" type="text" readonly><button id="copy-mcp-token" type="button" class="quiet">Copy token</button></div></div>
+          <div class="setting-row"><label for="credential-url">Local MCP address</label><div class="setting-copy"><input id="credential-url" type="text" readonly><button id="copy-mcp-url" type="button" class="secondary">Copy address</button></div></div>
+          <div class="setting-row"><label for="credential-token">Bearer token</label><div class="setting-copy"><input id="credential-token" type="text" readonly><button id="copy-mcp-token" type="button" class="secondary">Copy token</button></div></div>
         </div>
         <p class="helper">This token is only shown once.</p>
-        <div class="settings-actions"><button id="dismiss-credential" type="button" class="quiet">Hide details</button><button id="copy-credential" type="button">Copy details</button></div>
+        <div class="settings-actions"><button id="dismiss-credential" type="button" class="secondary">Hide details</button><button id="copy-credential" type="button">Copy details</button></div>
       </section>
-      <section class="settings-stack">
-        <h3 class="settings-section-title">Issued connections</h3>
+      <section class="settings-stack" aria-labelledby="issued-title">
+        <h3 id="issued-title" class="settings-section-title">Issued connections</h3>
         <div id="credential-list" class="credential-list"></div>
       </section>
     </section>
   </div>
   <div class="settings-footer"><p id="settings-status" role="status"></p></div>
+</dialog>
+<dialog id="explorer-dialog" class="settings-editor" aria-labelledby="add-explorer-title">
+  <div class="dialog-heading"><h2 id="add-explorer-title">Add an explorer</h2><button id="cancel-explorer" type="button" class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <form id="new-identity" class="dialog-content settings-stack">
+    <div class="settings-group">
+      <label class="setting-row"><span>Display name</span><input name="label" maxlength="100" required autofocus placeholder="Archivist"></label>
+      <div class="setting-row" id="new-roles-row"><span id="new-roles-label">Record access roles</span><div class="role-options" id="new-role-options" role="group" aria-labelledby="new-roles-label"></div></div>
+      <label class="setting-row"><span>Explorer ID (optional)</span><input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" placeholder="archivist"></label>
+    </div>
+    <p class="error editor-error" role="alert"></p>
+    <div class="settings-actions"><button>Add explorer</button></div>
+  </form>
+</dialog>
+<dialog id="role-dialog" class="settings-editor" aria-labelledby="add-role-title">
+  <div class="dialog-heading"><h2 id="add-role-title">Add a role</h2><button id="cancel-role" type="button" class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <form id="new-role" class="dialog-content settings-stack">
+    <div class="settings-group">
+      <label class="setting-row"><span>Role name</span><input name="label" maxlength="100" required autofocus placeholder="Archive staff"></label>
+      <label class="setting-row"><span>Role ID</span><input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label>
+    </div>
+    <p class="error editor-error" role="alert"></p>
+    <div class="settings-actions"><button>Add role</button></div>
+  </form>
 </dialog>
 </body>
 </html>

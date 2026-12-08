@@ -21,6 +21,8 @@ button:disabled:hover{filter:none}
 .symbols{position:absolute;inline-size:0;block-size:0;overflow:hidden}
 .quiet,.icon-button,.tabs button,.record-row,.world-row{background:transparent;color:var(--green)}
 .quiet:hover,.icon-button:hover,.tabs button:hover,.record-row:hover,.world-row:hover{background:var(--wash)}
+.secondary{background:var(--paper);color:var(--green);border-color:var(--line)}
+.secondary:hover{background:var(--wash);border-color:#cadbd0}
 .icon-button{inline-size:42px;block-size:42px;padding:0}
 .danger{color:var(--danger)}
 .sr,.skip-link:not(:focus){position:absolute;inline-size:1px;block-size:1px;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
@@ -81,18 +83,14 @@ textarea{resize:vertical}
 .feed{grid-area:feed;overflow:auto;min-block-size:0;padding:.5rem clamp(1rem,4vw,2.5rem) 1.6rem;overscroll-behavior:contain;scrollbar-gutter:stable}
 .feed:has(>.empty){display:grid;align-content:center}
 .turn{display:grid;gap:1.15rem;padding-block:.66rem 1.05rem}
-.user-text{justify-self:end;max-inline-size: min(86%,570px);background:var(--wash);border-radius:16px 16px 4px 16px;padding:.65rem .88rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.assistant-reply{display:grid;grid-template-columns:30px minmax(0,1fr);gap:.75rem;align-items:start}
-.progress-card{inline-size:fit-content;max-inline-size:100%;border:1px solid var(--line);border-radius:13px;border-start-start-radius:4px;background:var(--paper,#fff);padding:.55rem .72rem;color:var(--muted);font-size:.86rem}
-.progress-line{min-block-size:1.6rem;font-weight:600;overflow-wrap:anywhere}
-.work-steps{margin-block-start:.23rem}
+.user-text{justify-self:end;max-inline-size:min(86%,570px);font-weight:640;white-space:pre-wrap;overflow-wrap:anywhere}
+.progress-line{color:var(--muted);font-weight:600;overflow-wrap:anywhere}
+.work-steps{margin-block-start:.23rem;color:var(--muted);font-size:.86rem}
 .work-steps summary{display:block;list-style:none;cursor:pointer;min-block-size:2.15rem;padding:.5rem 0;line-height:1.25;text-decoration:underline;text-underline-offset:.2em}
 .work-steps summary::-webkit-details-marker{display:none}
 .work-steps ol{margin:.2rem 0 0 .42rem;padding:.15rem 0 .2rem .6rem;list-style:none;border-inline-start:1px solid var(--line)}
 .work-steps li{padding:.22rem 0;overflow-wrap:anywhere}
 .pending-turn .approval{margin:.65rem 0 0}
-.assistant-mark{display:grid;place-items:center;color:var(--green);inline-size:30px;block-size:30px;border:1px solid #cddcd1;border-radius:50%}
-.assistant-mark .icon{inline-size:20px;block-size:20px}
 .reply-content{min-inline-size:0;line-height:1.72}
 .prose{overflow-wrap:anywhere}
 .prose>*+*{margin-block-start:.68em}
@@ -197,9 +195,6 @@ legend{padding:0;font-weight:680}
   .brand{font-size:.92rem}
   .brand .icon{inline-size:21px;block-size:21px}
   .top .icon-button{inline-size:39px;block-size:42px}
-  .assistant-reply{grid-template-columns:23px minmax(0,1fr);gap:.55rem}
-  .assistant-mark{inline-size:23px;block-size:23px}
-  .assistant-mark .icon{inline-size:16px;block-size:16px}
   .reply-content{font-size:.96rem}
   dialog{inline-size:calc(100% - 1rem);max-block-size:90dvh}
 }
@@ -220,28 +215,30 @@ legend{padding:0;font-weight:680}
 #settings-dialog .settings-body{min-block-size:0;overflow-y:auto;overscroll-behavior:contain}
 .settings-stack,[data-panel]{display:grid;gap:.85rem;min-inline-size:0}
 .settings-group{min-inline-size:0}
-.settings-group legend,.settings-section-title,.setting-row h3{font:690 .92rem/1.35 var(--body)}
+.settings-group legend,.settings-section-title,.settings-section-heading h3,.setting-row h3{font:690 .92rem/1.35 var(--body)}
 .settings-group legend{margin-block-end:.22rem;color:var(--green)}
 .setting-row{display:grid;grid-template-columns:minmax(105px,.8fr) minmax(0,2fr);align-items:start;gap:.4rem .9rem;min-inline-size:0;padding:.64rem 0}
 .setting-row+.setting-row,.settings-section-title{border-block-start:1px solid var(--line)}
+:lang(ko) .setting-row>span,:lang(ko) .setting-row>label{word-break:keep-all}
 .setting-row>span,.setting-row>label,.setting-row>h3{font-size:.86rem;font-weight:650;padding-block:.58rem;overflow-wrap:anywhere}
 .setting-row :is(input,select,textarea){min-inline-size:0;font-weight:400}
 .setting-row .role-options{align-self:center}
 .setting-row .role-options label{display:flex;align-items:center;gap:.35rem;font-size:.88rem}
 .setting-row .role-options input{margin:0}
-.settings-tools,.settings-actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;justify-content:flex-end}
-.settings-tools button{justify-content:center}
+.settings-actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .settings-actions button{min-block-size:40px}
 .settings-actions .quiet{padding-inline:.6rem}
-.settings-result:empty{display:none}
 .settings-section-title{padding-block-start:.7rem}
-.settings-advanced{color:var(--muted);font-size:.85rem}
-.setting-copy{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:.35rem;min-inline-size:0}
-.setting-copy .quiet{white-space:nowrap}
+.settings-section-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.setting-inline,.setting-copy{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:.35rem;min-inline-size:0}
+.setting-inline button,.setting-copy button{white-space:nowrap}
+#codex-status{align-self:center;padding-block:.45rem;font-size:.9rem}
+.settings-editor{inline-size:min(460px,calc(100% - 1rem))}
+.editor-error:empty{display:none}
 @media(max-width:520px){
-  .setting-row{grid-template-columns:minmax(0,1fr);gap:.3rem;padding-block:.55rem}
-  .setting-row>span,.setting-row>label,.setting-row>h3{padding:0}
-  .settings-tools{justify-content:flex-start}
+  .setting-row{grid-template-columns:minmax(90px,.73fr) minmax(0,2fr);gap:.3rem .65rem;padding-block:.45rem}
+  .setting-row:has(textarea,.setting-inline,.setting-copy){grid-template-columns:minmax(0,1fr)}
+  .setting-row:has(textarea,.setting-inline,.setting-copy)>:first-child{padding:0}
   .settings-nav button{min-block-size:36px;padding:.4rem .55rem;font-size:.84rem}
 }
 

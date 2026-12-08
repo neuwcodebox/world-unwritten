@@ -123,20 +123,16 @@ export function mountViews({button,invoke,prime}){
     for(const doc of docs)group.append(recordRow(doc));
     return group;
   }
-  function assistantRow(markName){
-    const entry=text('div','','assistant-reply'),mark=text('span','','assistant-mark');
-    const content=text('div','','reply-content');
-    mark.append(icon(markName));entry.append(mark,content);return {entry,content};
-  }
+  const assistantReply=()=>text('div','','reply-content');
   function conversation({user,reply,events}){
     const turn=text('article','','turn');
     if(user)turn.append(text('p',user,'user-text'));
     const sources=related(references(events));
     if(reply||sources){
-      const {entry,content}=assistantRow('brand');
+      const content=assistantReply();
       if(reply)content.append(prose(reply));
       if(sources)content.append(sources);
-      turn.append(entry);
+      turn.append(content);
     }
     return turn;
   }
@@ -186,13 +182,12 @@ export function mountViews({button,invoke,prime}){
       group?.remove();feed.querySelector('.empty')?.remove();
       group=text('article','','turn pending-turn');group.dataset.job=id;
       const requestNode=text('p','','user-text pending-request');requestNode.hidden=true;
-      const {entry,content}=assistantRow('brand');
-      const card=text('div','','progress-card');
+      const content=assistantReply();
       const line=text('div','','progress-line');line.setAttribute('role','status');
       const details=text('details','','work-steps');details.hidden=true;
       const summary=text('summary',''),list=text('ol','');
-      details.append(summary,list);card.append(line,details);
-      content.append(card);group.append(requestNode,entry);
+      details.append(summary,list);content.append(line,details);
+      group.append(requestNode,content);
       if(tool==='search')feed.prepend(group);else feed.append(group);
     }
     const requestNode=group.querySelector('.pending-request');

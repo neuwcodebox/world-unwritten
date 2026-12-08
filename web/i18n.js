@@ -12,9 +12,10 @@ const ko={
   'World':'세계','AI models':'AI 모델','Access':'접근 권한','Connections':'연결',
   
   'Explorer and session':'탐색 신원과 세션','Explore as':'탐색 신원','Explorers':'탐색 신원','Explorer':'탐색 신원','External AI':'외부 AI',
-  'Check login':'로그인 확인','List models':'모델 목록','Save models':'모델 저장',
-  'Record access roles':'열람 역할','Connect external AI':'외부 AI 연결','Save roles':'역할 저장',
-  'Add an explorer':'탐색 신원 추가','Add explorer':'신원 만들기','Custom ID (optional)':'ID 직접 지정 (선택)','Explorer ID':'신원 ID',
+  'Codex login':'Codex 로그인','Signed in':'로그인됨','Check again':'다시 확인','Save models':'모델 저장',
+  'Sign in to Codex with ChatGPT.':'ChatGPT 계정으로 Codex에 로그인해 주세요.','Could not check Codex login.':'로그인 상태를 확인하지 못했어요.',
+  'Record access roles':'열람 역할','Save roles':'역할 저장','Connection details':'연결 정보',
+  'Add an explorer':'탐색 신원 추가','Add explorer':'신원 추가','Explorer ID (optional)':'신원 ID (선택)',
   'Role name':'역할 이름','Connect as':'연결할 신원','App name':'앱 이름',
   'Local MCP address':'로컬 MCP 주소','Bearer token':'인증 토큰','Copy address':'주소 복사','Copy token':'토큰 복사','Hide details':'정보 닫기',
   'This token is only shown once.':'토큰은 지금만 표시돼요.',
@@ -24,7 +25,7 @@ const ko={
   'Address copied.':'주소를 복사했어요.','Token copied.':'토큰을 복사했어요.',
   'Load current version':'현재 설정 불러오기','Save changes':'저장',
   
-  'Check Codex login':'로그인 확인','List available models':'모델 목록','Master':'마스터','Model':'모델',
+  'Master':'마스터','Model':'모델',
   'Codex default':'Codex 기본값','Reasoning effort':'추론 수준','Default':'기본값','Assistant':'조력자','Save AI settings':'AI 설정 저장',
   'Assigned roles':'부여된 역할','Save access':'권한 저장','Add an identity':'신원 추가','Identity ID':'신원 ID','Display name':'표시 이름',
   'Archivist':'기록관리자','Roles (optional)':'역할 (선택)','Add identity':'신원 추가','Add a role':'역할 추가','Role ID':'역할 ID',
@@ -55,7 +56,8 @@ const ko={
   'Submission unconfirmed. Check its status before retrying.':'요청이 접수됐는지 확인하지 못했어요. 다시 보내기 전에 상태를 확인해 주세요.',
   'Ask about this world…':'이 세계에 대해 물어보세요…','Send message':'메시지 보내기','Search the archive…':'기록 검색…',
   'Describe an action…':'어떤 행동을 할지 적어주세요…','Carry out action':'행동 실행',
-  'Loading available models…':'모델 목록 불러오는 중…','Codex default: {model}':'Codex 기본 모델: {model}','Model list loaded.':'모델 목록을 불러왔어요.',
+  'Codex default ({model})':'Codex 기본값 ({model})',
+  none:'없음',minimal:'최소',low:'낮음',medium:'보통',high:'높음',xhigh:'매우 높음',max:'최대',ultra:'울트라',
   'Saved. Applies to the next request.':'저장했어요. 다음 요청부터 적용돼요.','Current definition loaded.':'현재 설정을 불러왔어요.',
   'Saving definition…':'설정 저장 중…','Saved. Existing history is unchanged.':'저장했어요. 기존 기록은 그대로예요.',
   'No roles defined in this world.':'등록된 역할이 없어요.','Access saved.':'권한을 저장했어요.','Identity created.':'신원을 추가했어요.',
@@ -64,7 +66,6 @@ const ko={
   'Credential revoked.':'연결을 해제했어요.','Credential issued. Copy the token before closing.':'연결을 만들었어요. 닫기 전에 토큰을 복사해 주세요.',
   'Clipboard access is unavailable. Select and copy the details directly.':'클립보드에 접근할 수 없어요. 정보를 선택해 복사해 주세요.',
   'Connection details copied.':'연결 정보를 복사했어요.','Token hidden.':'토큰을 숨겼어요.','Checking Codex…':'Codex 로그인 확인 중…',
-  'Codex is signed in with ChatGPT.':'ChatGPT 계정으로 Codex에 로그인돼 있어요.','Sign in with Codex before using the assistant.':'조력자를 사용하려면 Codex에 로그인하세요.',
 };
 const errors={
   FORBIDDEN:'이 작업을 할 권한이 없어요.',UNAUTHORIZED:'접속 권한을 확인하지 못했어요.',

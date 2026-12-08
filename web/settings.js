@@ -5,32 +5,56 @@ export function settingsMessage(msg='',isError=false){
   const out=el('settings-status');out.textContent=t(msg);out.classList.toggle('error',isError);
 }
 export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pipe,button}){
-  let catalog=null;
+  let catalog=null,catalogRequest,catalogChecked=false;
   const roleFields=['master','player'];
   const defaultEfforts=['none','minimal','low','medium','high','xhigh'];
-  function showAgents(agents){
+  function fillSelect(select,choices,value){
+    // Keep an existing setting even when that model is not in the current account list.
+    if(value&&!choices.some(([id])=>id===value))choices.push([value,value]);
+    select.replaceChildren(...choices.map(([id,label])=>option(id,label)));
+    select.value=value;
+  }
+  function showRole(role,model,effort,modelChanged=false){
     const fields=el('set-agents').elements;
-    for(const role of roleFields){fields[role+'Model'].value=agents?.[role]?.model??'';fields[role+'Effort'].value=agents?.[role]?.effort??'';}
-    efforts();
+    const active=catalog?.models.find(entry=>entry.model===(model||catalog.defaultModel));
+    const levels=active?.efforts??defaultEfforts;
+    const codeDefault=catalog?.defaultModel;
+    fillSelect(fields[role+'Model'],[
+      ['',codeDefault?t('Codex default ({model})',{model:codeDefault}):t('Codex default')],
+      ...(catalog?.models??[]).map(entry=>[entry.model,entry.label]),
+    ],model);
+    fillSelect(fields[role+'Effort'],[['',t('Default')],...levels.map(level=>[level,t(level)])],
+      modelChanged&&!levels.includes(effort)?'':effort);
   }
-  function efforts(){
-    for(const role of roleFields){
-      const model=el('set-agents').elements[role+'Model'].value.trim()||catalog?.defaultModel;
-      const row=catalog?.models.find(m=>m.model===model), list=el(role+'-efforts');
-      clear(list);
-      for(const v of row?.efforts??defaultEfforts)list.append(option(v,v));
-    }
+  function showAgents(agents){
+    for(const role of roleFields)showRole(role,agents?.[role]?.model??'',agents?.[role]?.effort??'');
   }
-  for(const role of roleFields)el('set-agents').elements[role+'Model'].addEventListener('input',efforts);
-  el('model-catalog').onclick=pipe(async()=>{
-    el('doctor-output').textContent=t('Loading available models…');
-    try{
-      catalog=await api('/api/models');const list=el('models');clear(list);
-      for(const m of catalog.models)list.append(option(m.model,m.label));
-      efforts();
-      el('doctor-output').textContent=catalog.defaultModel?t('Codex default: {model}',{model:catalog.defaultModel}):t('Model list loaded.');
-    }catch(e){el('doctor-output').textContent=e.message;}
+  const fields=el('set-agents').elements;
+  for(const role of roleFields)fields[role+'Model'].addEventListener('change',()=>{
+    showRole(role,fields[role+'Model'].value,fields[role+'Effort'].value,true);
   });
+  function loadCatalog(){
+    if(catalogRequest)return catalogRequest;
+    const status=el('codex-status'), retry=el('codex-retry');
+    status.textContent=t('Checking Codex…');
+    retry.disabled=true;
+    return catalogRequest=(async()=>{
+      try{
+        catalog=await api('/api/models');
+        status.textContent=t('Signed in');
+        el('codex-retry-row').hidden=true;
+      }catch(error){
+        catalog=null;
+        status.textContent=t(error.code==='CODEX_LOGIN'?'Sign in to Codex with ChatGPT.':'Could not check Codex login.');
+        el('codex-retry-row').hidden=false;
+      }finally{
+        for(const role of roleFields)showRole(role,fields[role+'Model'].value,fields[role+'Effort'].value);
+        retry.disabled=false;
+        catalogChecked=true;catalogRequest=null;
+      }
+    })();
+  }
+  el('codex-retry').onclick=pipe(loadCatalog);
   el('set-agents').onsubmit=pipe(async e=>{
     const data=new FormData(e.currentTarget), fields=Object.fromEntries(roleFields.map(role=>[role,{
       model:data.get(role+'Model').trim()||null,effort:data.get(role+'Effort').trim()||null,
@@ -45,15 +69,16 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     credentialView++;
     el('credential-box').hidden=true;el('credential-url').value='';el('credential-token').value='';
   }
-  async function showSettingsPanel(panel,explorer){
+  async function showSettingsPanel(panel){
     if(activeSettings==='mcp'&&panel!=='mcp')hideCredential();
     activeSettings=panel;settingsMessage();
     el('settings-dialog').querySelector('.settings-body').scrollTop=0;
     for(const b of settingButtons)b.setAttribute('aria-pressed',String(b.dataset.settings===panel));
     for(const section of document.querySelectorAll('[data-panel]'))section.hidden=section.dataset.panel!==panel;
     if(panel==='world'&&!definition)await refreshDefinition();
+    if(panel==='agents'&&!catalogChecked)await loadCatalog();
     if(panel==='access')await refreshAccess();
-    if(panel==='mcp')await refreshConnections(explorer);
+    if(panel==='mcp')await refreshConnections();
   }
   async function refreshDefinition(){
     const form=el('edit-definition');
@@ -103,34 +128,61 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   function showIdentityRoles(){
     const who=selection().identityNames.find(x=>x.id===el('access-identity').value);
     roleChoices(el('edit-role-options'),who?.roles??[]);
+    updateRoleSave();
   }
   async function refreshAccess(preferred=el('access-identity').value){
     const [roles, people]=await Promise.all([api(endpoint('/roles')),api(endpoint('/identities'))]);
     roleIndex=roles;setIdentities(people);
     identityOptions(el('access-identity'),preferred);showIdentityRoles();
-    const current=[...el('new-role-options').querySelectorAll(':checked')].map(x=>x.value);
-    roleChoices(el('new-role-options'),current);
+    el('save-roles-row').hidden=!roleIndex.length;
   }
-  el('connect-explorer').onclick=pipe(()=>showSettingsPanel('mcp',el('access-identity').value));
   el('access-identity').onchange=()=>{showIdentityRoles();settingsMessage();};
+  function updateRoleSave(){
+    const who=selection().identityNames.find(x=>x.id===el('access-identity').value);
+    const before=who?.roles??[];
+    const selected=[...el('edit-role-options').querySelectorAll(':checked')].map(box=>box.value);
+    el('save-roles').disabled=!who||selected.length===before.length&&selected.every(role=>before.includes(role));
+  }
+  el('edit-role-options').onchange=()=>{updateRoleSave();settingsMessage();};
   el('edit-roles').onsubmit=pipe(async e=>{
     const f=new FormData(e.currentTarget),identity=f.get('identity');
     await api(endpoint('/identity-roles'),{identity,roles:f.getAll('roles')});
     await refreshAccess(identity);settingsMessage('Access saved.');
   });
-  el('new-identity').onsubmit=pipe(async e=>{
-    const form=e.currentTarget,f=new FormData(form),identity=f.get('identity').trim()||'explorer-'+crypto.randomUUID().slice(0,8);
+  function bindEditor({kind,formId,prepare,save}){
+    const modal=el(kind+'-dialog'), form=el(formId);
+    const submit=form.querySelector('.settings-actions button'), status=form.querySelector('.editor-error');
+    let saving=false;
+    el('add-'+kind).onclick=()=>{
+      form.reset();status.textContent='';prepare?.();modal.showModal();
+    };
+    el('cancel-'+kind).onclick=()=>modal.close();
+    modal.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(saving)return;
+      saving=true;status.textContent='';submit.disabled=true;el('cancel-'+kind).disabled=true;
+      try{await save(new FormData(form),()=>modal.close());}
+      catch(error){
+        if(modal.open)status.textContent=error.message;
+        else settingsMessage(error.message,true);
+      }finally{saving=false;submit.disabled=false;el('cancel-'+kind).disabled=false;}
+    };
+  }
+  bindEditor({kind:'explorer',formId:'new-identity',prepare:()=>{
+    el('new-roles-row').hidden=!roleIndex.length;roleChoices(el('new-role-options'));
+  },async save(f,close){
+    const identity=f.get('identity').trim()||'explorer-'+crypto.randomUUID().slice(0,8);
     await api(endpoint('/identities'),{identity,label:f.get('label'),roles:f.getAll('roles')});
-    form.reset();await refreshAccess(identity);settingsMessage('Identity created.');
-  });
-  el('new-role').onsubmit=pipe(async e=>{
-    const form=e.currentTarget;
-    await api(endpoint('/roles'),Object.fromEntries(new FormData(form)));
-    form.reset();await refreshAccess();settingsMessage('Role created.');
-  });
-  async function refreshConnections(preferred){
+    close();await refreshAccess(identity);settingsMessage('Identity created.');
+  }});
+  bindEditor({kind:'role',formId:'new-role',async save(f,close){
+    await api(endpoint('/roles'),Object.fromEntries(f));
+    close();await refreshAccess();settingsMessage('Role created.');
+  }});
+  async function refreshConnections(){
     const select=el('connection-identity');
-    identityOptions(select,preferred||select.value||selection().identity);
+    identityOptions(select,select.value||selection().identity);
     await refreshCredentials();
   }
   async function refreshCredentials(){
@@ -155,7 +207,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
           await api(endpoint('/revoke'),{identity:selected,credential:c.id});hideCredential();
           await refreshCredentials();settingsMessage('App disconnected.');
         }finally{revoke.disabled=false;}
-      },'quiet danger');
+      },'secondary danger');
       revoke.setAttribute('aria-label',t('Disconnect {name}',{name:c.label||c.id}));
       item.append(detail,revoke);list.append(item);
     }
@@ -189,17 +241,10 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   for(const b of settingButtons)b.onclick=pipe(()=>showSettingsPanel(b.dataset.settings));
   el('settings').onclick=pipe(async()=>{
     if(!selection().world)return;
-    definition=null;hideCredential();el('connection-identity').value='';
+    definition=null;catalogChecked=false;hideCredential();el('connection-identity').value='';
     el('settings-dialog').showModal();await showSettingsPanel('world');
   });
   el('close-settings').onclick=()=>el('settings-dialog').close();
   el('settings-dialog').addEventListener('close',()=>{hideCredential();definition=null;settingsMessage();});
-  el('doctor').onclick=pipe(async()=>{
-    el('doctor-output').textContent=t('Checking Codex…');
-    try{
-      const r=await api('/api/runner');
-      el('doctor-output').textContent=t(r.ready?'Codex is signed in with ChatGPT.':'Sign in with Codex before using the assistant.');
-    }catch(error){el('doctor-output').textContent=error.message;throw error;}
-  });
   return {showAgents};
 }
