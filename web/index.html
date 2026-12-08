@@ -1,204 +1,498 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<meta name="theme-color" content="#f4f5f0">
-<title>World Unwritten</title>
-<link rel="stylesheet" href="/styles.css">
-<script src="/app.js" type="module"></script>
-</head>
-<body>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<symbol id="i-brand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5 15c4-7 10-9 14-6M8 20c0-6 4-13 9-15M3.3 10H20"/></symbol>
-<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
-<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/></symbol>
-<symbol id="i-sessions" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
-<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
-<symbol id="i-action" viewBox="0 0 24 24"><path d="M13 2 5 13h6l-1 9 9-12h-6z"/></symbol>
-<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
-<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
-<symbol id="i-lang" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.5" ry="8.5"/><path d="M4 12h16"/></symbol>
-<symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 5v14"/></symbol>
-<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-<symbol id="i-paper" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></symbol>
-<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
-<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
-</svg>
-<a class="skip-link" href="#app">Skip to workspace</a>
-<header class="top">
-  <div class="top-start">
-    <div id="brand" class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>World Unwritten</span></div>
-    <h1 id="world-heading" aria-labelledby="world-title" hidden><a id="switch-world" href="?view=worlds" aria-label="All worlds" title="All worlds"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span id="world-title"></span></a></h1>
-  </div>
-  <div class="top-right">
-    <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-lang"/></svg><select id="language" aria-label="Language"><option value="en" lang="en">EN</option><option value="ko" lang="ko">한국어</option></select></label>
-    <button id="open-session" class="icon-button" type="button" aria-label="Sessions" title="Sessions" aria-haspopup="dialog" aria-controls="session-dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-sessions"/></svg></button>
-    <button id="settings" class="icon-button" type="button" aria-label="World settings" title="World settings" hidden><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
-  </div>
-</header>
-<main id="app" tabindex="-1">
-<section id="welcome" class="library" aria-label="All worlds">
-  <div class="library-head"><h1>Worlds</h1><button id="open-create" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New world</span></button></div>
-  <p id="setup-error" class="error" role="alert"></p>
-  <div id="world-list" class="navigation-list"></div>
-  <button id="sample" type="button" class="sample">
-    <span class="sample-image" aria-hidden="true"><svg viewBox="0 0 140 64"><path d="M0 58 31 43 52 50 94 33 140 48M0 51 31 36 52 44 94 25 140 40M0 43 31 28 52 36 94 17 140 31M94 17V6M97 9l20 5M91 9l-18 5"/></svg></span>
-    <span class="sample-copy"><strong>Try an example world</strong><small>Second Korean War · First morning</small></span>
-    <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
-  </button>
-</section>
-<section id="workspace" hidden class="workspace" aria-label="World workspace">
-  <aside class="rail">
-    <nav class="tabs" aria-label="Workspace views">
-      <button data-mode="chat" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span></button>
-      <button data-mode="search" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Records</span></button>
-      <button data-mode="interact" type="button"><svg class="icon" aria-hidden="true"><use href="#i-action"/></svg><span>Actions</span></button>
-    </nav>
-  </aside>
-  <section class="center" aria-label="Exploration">
-    <h2 id="view-title" class="sr"></h2>
-    <div id="feed" class="feed" role="log" aria-live="polite" aria-label="Session entries" tabindex="0"></div>
-    <div class="input-zone" id="input-zone">
-      <section id="approval" hidden class="approval" aria-labelledby="approval-title" aria-live="polite"><h2 id="approval-title">Approve action?</h2><p id="approval-text"></p><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Approve</button></div></section>
-      <form id="composer">
-        <div class="job-feedback"><span id="job-status" role="status"></span><button id="check-job" class="quiet" hidden type="button">Check status</button></div>
-        <div class="compose-row"><label class="sr" for="input" id="input-label">Message</label><textarea id="input" rows="1" required></textarea>
-          <button id="stop" class="quiet" hidden type="button">Stop</button>
-          <button id="send" class="send" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#f4f5f0" />
+    <title>World Unwritten</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <!-- Shared icon symbols. -->
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-brand" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M5 15c4-7 10-9 14-6M8 20c0-6 4-13 9-15M3.3 10H20" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24">
+        <path d="M4 5h16v11H9l-5 4z" />
+        <path d="M8 9h8m-8 3h5" />
+      </symbol>
+      <symbol id="i-sessions" viewBox="0 0 24 24">
+        <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="5.5" />
+        <path d="m15 15 5 5" />
+      </symbol>
+      <symbol id="i-action" viewBox="0 0 24 24"><path d="M13 2 5 13h6l-1 9 9-12h-6z" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" /></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+        <circle cx="9" cy="6" r="2" />
+        <circle cx="15" cy="12" r="2" />
+        <circle cx="10" cy="18" r="2" />
+      </symbol>
+      <symbol id="i-lang" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <ellipse cx="12" cy="12" rx="3.5" ry="8.5" />
+        <path d="M4 12h16" />
+      </symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 5v14" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="i-paper" viewBox="0 0 24 24">
+        <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></symbol>
+    </svg>
+    <a class="skip-link" href="#app">Skip to workspace</a>
+    <!-- World navigation, language, and session controls. -->
+    <header class="top">
+      <div class="top-start">
+        <div id="brand" class="brand">
+          <svg class="icon" aria-hidden="true"><use href="#i-brand" /></svg>
+          <span>World Unwritten</span>
         </div>
-        <p class="fiction-notice">The events and records shown here are fictional.</p>
-      </form>
-    </div>
-  </section>
-</section>
-</main>
-<dialog id="create-dialog" aria-labelledby="create-title">
-  <div class="dialog-heading"><h2 id="create-title">New world</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <form id="create-world" class="dialog-content form-stack">
-    <label><span>World name</span><input name="title" required maxlength="100" placeholder="Give your world a name"></label>
-    <label><span>Starting point</span><textarea name="seed" required rows="4" placeholder="What is already true in this world?"></textarea></label>
-    <details class="settings-details"><summary>Generation rules <span class="helper">Optional</span></summary><label><span class="sr">Generation rules</span><textarea name="policy" rows="3" placeholder="What can change? What must stay private?"></textarea></label></details>
-    <p id="create-error" class="error" role="alert"></p><div class="form-actions"><button type="submit">Create world</button></div>
-  </form>
-</dialog>
-<dialog id="record-dialog" aria-labelledby="record-title" class="reading">
-  <div class="dialog-heading"><h2 id="record-title">Record</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <div id="record-content" class="dialog-content"></div>
-</dialog>
-<dialog id="session-dialog" aria-labelledby="session-title">
-  <div class="dialog-heading"><h2 id="session-title">Sessions</h2><div class="dialog-actions">
-    <button id="new-session" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New session</span></button>
-    <button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-  </div></div>
-  <div class="session-body">
-    <label class="session-filter"><span>Explore as</span><select id="identity"></select></label>
-    <p id="session-status" class="session-status helper" role="status"></p>
-    <div id="session-list" class="navigation-list"></div>
-  </div>
-</dialog>
-<dialog id="settings-dialog" aria-labelledby="settings-title">
-  <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button id="close-settings" class="icon-button" type="button" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <nav class="settings-nav" aria-label="Settings sections">
-    <button type="button" data-settings="world" class="quiet" aria-pressed="true">World</button>
-    <button type="button" data-settings="agents" class="quiet" aria-pressed="false">AI models</button>
-    <button type="button" data-settings="access" class="quiet" aria-pressed="false">Explorers</button>
-    <button type="button" data-settings="mcp" class="quiet" aria-pressed="false">External AI</button>
-  </nav>
-  <div class="settings-body">
-    <section data-panel="world">
-      <form id="edit-definition" class="settings-stack">
-        <div class="settings-group">
-          <label class="setting-row"><span>World name</span><input name="title" required maxlength="100"></label>
-          <label class="setting-row"><span>Starting point</span><textarea name="seed" rows="5" required></textarea></label>
-          <label class="setting-row"><span>Generation rules</span><textarea name="policy" rows="4"></textarea></label>
+        <h1 id="world-heading" aria-labelledby="world-title" hidden>
+          <a id="switch-world" href="?view=worlds" aria-label="All worlds" title="All worlds">
+            <svg class="icon" aria-hidden="true"><use href="#i-back" /></svg>
+            <span id="world-title"></span>
+          </a>
+        </h1>
+      </div>
+      <div class="top-right">
+        <label class="language">
+          <svg class="icon" aria-hidden="true"><use href="#i-lang" /></svg>
+          <select id="language" aria-label="Language">
+            <option value="en" lang="en">EN</option>
+            <option value="ko" lang="ko">한국어</option>
+          </select>
+        </label>
+        <button
+          id="open-session"
+          class="icon-button"
+          type="button"
+          aria-label="Sessions"
+          title="Sessions"
+          aria-haspopup="dialog"
+          aria-controls="session-dialog"
+          hidden
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-sessions" /></svg>
+        </button>
+        <button
+          id="settings"
+          class="icon-button"
+          type="button"
+          aria-label="World settings"
+          title="World settings"
+          hidden
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
+        </button>
+      </div>
+    </header>
+    <main id="app" tabindex="-1">
+      <!-- World selection and exploration share the same shell. -->
+      <section id="welcome" class="library" aria-label="All worlds">
+        <div class="library-head">
+          <h1>Worlds</h1>
+          <button id="open-create" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            <span>New world</span>
+          </button>
         </div>
-        <div class="settings-actions"><button id="reload-definition" class="secondary" type="button" hidden>Load current version</button><button>Save changes</button></div>
-      </form>
-    </section>
-    <section data-panel="agents" hidden>
-      <form id="set-agents" class="settings-stack">
-        <fieldset class="settings-group"><legend>Master</legend>
-          <label class="setting-row"><span>Model</span><select name="masterModel"><option value="">Codex default</option></select></label>
-          <label class="setting-row"><span>Reasoning effort</span><select name="masterEffort"><option value="">Default</option></select></label>
-        </fieldset>
-        <fieldset class="settings-group"><legend>Assistant</legend>
-          <label class="setting-row"><span>Model</span><select name="playerModel"><option value="">Codex default</option></select></label>
-          <label class="setting-row"><span>Reasoning effort</span><select name="playerEffort"><option value="">Default</option></select></label>
-        </fieldset>
-        <div class="settings-group settings-section-title">
-          <div class="setting-row"><span>Codex login</span><div class="settings-stack">
-            <p id="codex-status" role="status"></p>
-            <div id="codex-retry-row" hidden><button id="codex-retry" class="secondary" type="button">Check again</button></div>
-          </div></div>
-        </div>
-        <div class="settings-actions"><button>Save models</button></div>
-      </form>
-    </section>
-    <section data-panel="access" hidden>
-      <form id="edit-roles" class="settings-stack">
-        <div class="settings-group">
-          <div class="setting-row"><label for="access-identity">Explorer</label><div class="setting-inline">
-            <select id="access-identity" name="identity" required></select><button id="add-explorer" type="button" class="secondary">Add explorer</button>
-          </div></div>
-        </div>
-        <section class="settings-stack" aria-labelledby="roles-label">
-          <div class="settings-section-title settings-section-heading">
-            <h3 id="roles-label">Record access roles</h3><button id="add-role" type="button" class="secondary">Add role</button>
+        <p id="setup-error" class="error" role="alert"></p>
+        <div id="world-list" class="navigation-list"></div>
+        <button id="sample" type="button" class="sample">
+          <span class="sample-image" aria-hidden="true">
+            <svg viewBox="0 0 140 64">
+              <path
+                d="M0 58 31 43 52 50 94 33 140 48M0 51 31 36 52 44 94 25 140 40M0 43 31 28 52 36 94 17 140 31M94 17V6M97 9l20 5M91 9l-18 5"
+              />
+            </svg>
+          </span>
+          <span class="sample-copy">
+            <strong>Try an example world</strong>
+            <small>Second Korean War · First morning</small>
+          </span>
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+        </button>
+      </section>
+      <section id="workspace" hidden class="workspace" aria-label="World workspace">
+        <aside class="rail">
+          <nav class="tabs" aria-label="Workspace views">
+            <button data-mode="chat" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg>
+              <span>Chat</span>
+            </button>
+            <button data-mode="search" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+              <span>Records</span>
+            </button>
+            <button data-mode="interact" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-action" /></svg>
+              <span>Actions</span>
+            </button>
+          </nav>
+        </aside>
+        <section class="center" aria-label="Exploration">
+          <h2 id="view-title" class="sr"></h2>
+          <div
+            id="feed"
+            class="feed"
+            role="log"
+            aria-live="polite"
+            aria-label="Session entries"
+            tabindex="0"
+          ></div>
+          <div class="input-zone" id="input-zone">
+            <section
+              id="approval"
+              hidden
+              class="approval"
+              aria-labelledby="approval-title"
+              aria-live="polite"
+            >
+              <h2 id="approval-title">Approve action?</h2>
+              <p id="approval-text"></p>
+              <div class="row">
+                <button id="decline" class="quiet" type="button">Decline</button>
+                <button id="approve" type="button">Approve</button>
+              </div>
+            </section>
+            <form id="composer">
+              <div class="job-feedback">
+                <span id="job-status" role="status"></span>
+                <button id="check-job" class="quiet" hidden type="button">Check status</button>
+              </div>
+              <div class="compose-row">
+                <label class="sr" for="input" id="input-label">Message</label>
+                <textarea id="input" rows="1" required></textarea>
+                <button id="stop" class="quiet" hidden type="button">Stop</button>
+                <button id="send" class="send" type="submit">
+                  <svg class="icon" aria-hidden="true"><use href="#i-up" /></svg>
+                </button>
+              </div>
+              <p class="fiction-notice">The events and records shown here are fictional.</p>
+            </form>
           </div>
-          <div class="role-options" id="edit-role-options" role="group" aria-labelledby="roles-label"></div>
         </section>
-        <div class="settings-actions" id="save-roles-row"><button id="save-roles" disabled>Save roles</button></div>
-      </form>
-    </section>
-    <section data-panel="mcp" hidden>
-      <form id="issue-credential" class="settings-stack">
-        <div class="settings-group">
-          <label class="setting-row"><span>Connect as</span><select id="connection-identity"></select></label>
-          <label class="setting-row"><span>App name</span><input name="label" maxlength="80" placeholder="My desktop assistant"></label>
-        </div>
-        <div class="settings-actions"><button id="issue">Create connection</button></div>
-      </form>
-      <section id="credential-box" hidden class="settings-stack" aria-labelledby="credential-title">
-        <h3 id="credential-title" class="settings-section-title">Connection details</h3>
-        <div class="settings-group">
-          <div class="setting-row"><label for="credential-url">Local MCP address</label><div class="setting-copy"><input id="credential-url" type="text" readonly><button id="copy-mcp-url" type="button" class="secondary">Copy address</button></div></div>
-          <div class="setting-row"><label for="credential-token">Bearer token</label><div class="setting-copy"><input id="credential-token" type="text" readonly><button id="copy-mcp-token" type="button" class="secondary">Copy token</button></div></div>
-        </div>
-        <p class="helper">This token is only shown once.</p>
-        <div class="settings-actions"><button id="dismiss-credential" type="button" class="secondary">Hide details</button><button id="copy-credential" type="button">Copy details</button></div>
       </section>
-      <section class="settings-stack" aria-labelledby="issued-title">
-        <h3 id="issued-title" class="settings-section-title">Issued connections</h3>
-        <div id="credential-list" class="credential-list"></div>
-      </section>
-    </section>
-  </div>
-  <div class="settings-footer"><p id="settings-status" role="status"></p></div>
-</dialog>
-<dialog id="explorer-dialog" class="settings-editor" aria-labelledby="add-explorer-title">
-  <div class="dialog-heading"><h2 id="add-explorer-title">Add an explorer</h2><button id="cancel-explorer" type="button" class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <form id="new-identity" class="dialog-content settings-stack">
-    <div class="settings-group">
-      <label class="setting-row"><span>Display name</span><input name="label" maxlength="100" required autofocus placeholder="Archivist"></label>
-      <div class="setting-row" id="new-roles-row"><span id="new-roles-label">Record access roles</span><div class="role-options" id="new-role-options" role="group" aria-labelledby="new-roles-label"></div></div>
-      <label class="setting-row"><span>Explorer ID (optional)</span><input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" placeholder="archivist"></label>
-    </div>
-    <p class="error editor-error" role="alert"></p>
-    <div class="settings-actions"><button>Add explorer</button></div>
-  </form>
-</dialog>
-<dialog id="role-dialog" class="settings-editor" aria-labelledby="add-role-title">
-  <div class="dialog-heading"><h2 id="add-role-title">Add a role</h2><button id="cancel-role" type="button" class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <form id="new-role" class="dialog-content settings-stack">
-    <div class="settings-group">
-      <label class="setting-row"><span>Role name</span><input name="label" maxlength="100" required autofocus placeholder="Archive staff"></label>
-      <label class="setting-row"><span>Role ID</span><input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label>
-    </div>
-    <p class="error editor-error" role="alert"></p>
-    <div class="settings-actions"><button>Add role</button></div>
-  </form>
-</dialog>
-</body>
+    </main>
+    <!-- World creation and record navigation. -->
+    <dialog id="create-dialog" aria-labelledby="create-title">
+      <div class="dialog-heading">
+        <h2 id="create-title">New world</h2>
+        <button type="button" class="icon-button" data-close aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <form id="create-world" class="dialog-content form-stack">
+        <label>
+          <span>World name</span>
+          <input name="title" required maxlength="100" placeholder="Give your world a name" />
+        </label>
+        <label>
+          <span>Starting point</span>
+          <textarea
+            name="seed"
+            required
+            rows="4"
+            placeholder="What is already true in this world?"
+          ></textarea>
+        </label>
+        <details class="settings-details">
+          <summary>
+            Generation rules
+            <span class="helper">Optional</span>
+          </summary>
+          <label>
+            <span class="sr">Generation rules</span>
+            <textarea
+              name="policy"
+              rows="3"
+              placeholder="What can change? What must stay private?"
+            ></textarea>
+          </label>
+        </details>
+        <p id="create-error" class="error" role="alert"></p>
+        <div class="form-actions"><button type="submit">Create world</button></div>
+      </form>
+    </dialog>
+    <dialog id="record-dialog" aria-labelledby="record-title" class="reading">
+      <div class="dialog-heading">
+        <h2 id="record-title">Record</h2>
+        <button type="button" class="icon-button" data-close aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <div id="record-content" class="dialog-content"></div>
+    </dialog>
+    <!-- Session selection is scoped to the selected explorer. -->
+    <dialog id="session-dialog" aria-labelledby="session-title">
+      <div class="dialog-heading">
+        <h2 id="session-title">Sessions</h2>
+        <div class="dialog-actions">
+          <button id="new-session" type="button" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            <span>New session</span>
+          </button>
+          <button type="button" class="icon-button" data-close aria-label="Close">
+            <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="session-body">
+        <label class="session-filter">
+          <span>Explore as</span>
+          <select id="identity"></select>
+        </label>
+        <p id="session-status" class="session-status helper" role="status"></p>
+        <div id="session-list" class="navigation-list"></div>
+      </div>
+    </dialog>
+    <!-- World definition, models, access roles, and external connections. -->
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <div class="dialog-heading">
+        <h2 id="settings-title">Settings</h2>
+        <button id="close-settings" class="icon-button" type="button" aria-label="Close settings">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <nav class="settings-nav" aria-label="Settings sections">
+        <button type="button" data-settings="world" class="quiet" aria-pressed="true">World</button>
+        <button type="button" data-settings="agents" class="quiet" aria-pressed="false">
+          AI models
+        </button>
+        <button type="button" data-settings="access" class="quiet" aria-pressed="false">
+          Explorers
+        </button>
+        <button type="button" data-settings="mcp" class="quiet" aria-pressed="false">
+          External AI
+        </button>
+      </nav>
+      <div class="settings-body">
+        <section data-panel="world">
+          <form id="edit-definition" class="settings-stack">
+            <div class="settings-group">
+              <label class="setting-row">
+                <span>World name</span>
+                <input name="title" required maxlength="100" />
+              </label>
+              <label class="setting-row">
+                <span>Starting point</span>
+                <textarea name="seed" rows="5" required></textarea>
+              </label>
+              <label class="setting-row">
+                <span>Generation rules</span>
+                <textarea name="policy" rows="4"></textarea>
+              </label>
+            </div>
+            <div class="settings-actions">
+              <button id="reload-definition" class="secondary" type="button" hidden>
+                Load current version
+              </button>
+              <button>Save changes</button>
+            </div>
+          </form>
+        </section>
+        <section data-panel="agents" hidden>
+          <form id="set-agents" class="settings-stack">
+            <fieldset class="settings-group">
+              <legend>Master</legend>
+              <label class="setting-row">
+                <span>Model</span>
+                <select name="masterModel">
+                  <option value="">Codex default</option>
+                </select>
+              </label>
+              <label class="setting-row">
+                <span>Reasoning effort</span>
+                <select name="masterEffort">
+                  <option value="">Default</option>
+                </select>
+              </label>
+            </fieldset>
+            <fieldset class="settings-group">
+              <legend>Assistant</legend>
+              <label class="setting-row">
+                <span>Model</span>
+                <select name="playerModel">
+                  <option value="">Codex default</option>
+                </select>
+              </label>
+              <label class="setting-row">
+                <span>Reasoning effort</span>
+                <select name="playerEffort">
+                  <option value="">Default</option>
+                </select>
+              </label>
+            </fieldset>
+            <div class="settings-group settings-section-title">
+              <div class="setting-row">
+                <span>Codex login</span>
+                <div class="settings-stack">
+                  <p id="codex-status" role="status"></p>
+                  <div id="codex-retry-row" hidden>
+                    <button id="codex-retry" class="secondary" type="button">Check again</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="settings-actions"><button>Save models</button></div>
+          </form>
+        </section>
+        <section data-panel="access" hidden>
+          <form id="edit-roles" class="settings-stack">
+            <div class="settings-group">
+              <div class="setting-row">
+                <label for="access-identity">Explorer</label>
+                <div class="setting-inline">
+                  <select id="access-identity" name="identity" required></select>
+                  <button id="add-explorer" type="button" class="secondary">Add explorer</button>
+                </div>
+              </div>
+            </div>
+            <section class="settings-stack" aria-labelledby="roles-label">
+              <div class="settings-section-title settings-section-heading">
+                <h3 id="roles-label">Record access roles</h3>
+                <button id="add-role" type="button" class="secondary">Add role</button>
+              </div>
+              <div
+                class="role-options"
+                id="edit-role-options"
+                role="group"
+                aria-labelledby="roles-label"
+              ></div>
+            </section>
+            <div class="settings-actions" id="save-roles-row">
+              <button id="save-roles" disabled>Save roles</button>
+            </div>
+          </form>
+        </section>
+        <section data-panel="mcp" hidden>
+          <form id="issue-credential" class="settings-stack">
+            <div class="settings-group">
+              <label class="setting-row">
+                <span>Connect as</span>
+                <select id="connection-identity"></select>
+              </label>
+              <label class="setting-row">
+                <span>App name</span>
+                <input name="label" maxlength="80" placeholder="My desktop assistant" />
+              </label>
+            </div>
+            <div class="settings-actions"><button id="issue">Create connection</button></div>
+          </form>
+          <section
+            id="credential-box"
+            hidden
+            class="settings-stack"
+            aria-labelledby="credential-title"
+          >
+            <h3 id="credential-title" class="settings-section-title">Connection details</h3>
+            <div class="settings-group">
+              <div class="setting-row">
+                <label for="credential-url">Local MCP address</label>
+                <div class="setting-copy">
+                  <input id="credential-url" type="text" readonly />
+                  <button id="copy-mcp-url" type="button" class="secondary">Copy address</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <label for="credential-token">Bearer token</label>
+                <div class="setting-copy">
+                  <input id="credential-token" type="text" readonly />
+                  <button id="copy-mcp-token" type="button" class="secondary">Copy token</button>
+                </div>
+              </div>
+            </div>
+            <p class="helper">This token is only shown once.</p>
+            <div class="settings-actions">
+              <button id="dismiss-credential" type="button" class="secondary">Hide details</button>
+              <button id="copy-credential" type="button">Copy details</button>
+            </div>
+          </section>
+          <section class="settings-stack" aria-labelledby="issued-title">
+            <h3 id="issued-title" class="settings-section-title">Issued connections</h3>
+            <div id="credential-list" class="credential-list"></div>
+          </section>
+        </section>
+      </div>
+      <div class="settings-footer"><p id="settings-status" role="status"></p></div>
+    </dialog>
+    <!-- Separate editors preserve the settings panel underneath. -->
+    <dialog id="explorer-dialog" class="settings-editor" aria-labelledby="add-explorer-title">
+      <div class="dialog-heading">
+        <h2 id="add-explorer-title">Add an explorer</h2>
+        <button id="cancel-explorer" type="button" class="icon-button" aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <form id="new-identity" class="dialog-content settings-stack">
+        <div class="settings-group">
+          <label class="setting-row">
+            <span>Display name</span>
+            <input name="label" maxlength="100" required autofocus placeholder="Archivist" />
+          </label>
+          <div class="setting-row" id="new-roles-row">
+            <span id="new-roles-label">Record access roles</span>
+            <div
+              class="role-options"
+              id="new-role-options"
+              role="group"
+              aria-labelledby="new-roles-label"
+            ></div>
+          </div>
+          <label class="setting-row">
+            <span>Explorer ID (optional)</span>
+            <input
+              name="identity"
+              pattern="[a-z0-9][a-z0-9_\-]*"
+              maxlength="72"
+              placeholder="archivist"
+            />
+          </label>
+        </div>
+        <p class="error editor-error" role="alert"></p>
+        <div class="settings-actions"><button>Add explorer</button></div>
+      </form>
+    </dialog>
+    <dialog id="role-dialog" class="settings-editor" aria-labelledby="add-role-title">
+      <div class="dialog-heading">
+        <h2 id="add-role-title">Add a role</h2>
+        <button id="cancel-role" type="button" class="icon-button" aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <form id="new-role" class="dialog-content settings-stack">
+        <div class="settings-group">
+          <label class="setting-row">
+            <span>Role name</span>
+            <input name="label" maxlength="100" required autofocus placeholder="Archive staff" />
+          </label>
+          <label class="setting-row">
+            <span>Role ID</span>
+            <input
+              name="role"
+              pattern="[a-z0-9][a-z0-9_\-]*"
+              maxlength="72"
+              required
+              placeholder="archive"
+            />
+          </label>
+        </div>
+        <p class="error editor-error" role="alert"></p>
+        <div class="settings-actions"><button>Add role</button></div>
+      </form>
+    </dialog>
+  </body>
 </html>
