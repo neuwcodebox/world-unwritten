@@ -188,7 +188,7 @@ async function followJob(scope,job){
       const current=await api(jobLink(scope,job));
       if(!sameScope(scope)||state.job!==job)return;
       if(!current){
-        forgetJob(scope);renderHistory();message(t('No submitted request was found.'));
+        forgetJob(scope);renderHistory();if(!views.recordError(t('No submitted request was found.')))message(t('No submitted request was found.'));
         return;
       }
       if(current.finished||current.phase==='unavailable'){
@@ -197,9 +197,12 @@ async function followJob(scope,job){
         if(!sameScope(scope))return;
         forgetJob(scope);
         if(current.tool!=='open')renderHistory({scroll:state.mode==='search'?'top':nearEnd?'end':'preserve'});
-        if(current.phase==='unavailable')message(t('The previous request has no confirmed result.'));
+        if(current.phase==='unavailable'){
+          const messageText=t('The previous request has no confirmed result.');
+          if(current.tool!=='open'||!views.recordError(messageText))message(messageText);
+        }
         if(sameScope(scope)){const world=await api(endpoint());if(sameScope(scope))showWorld(world);}
-        if(current.result?.error)errorEntry(current.result);
+        if(current.result?.error&&(current.tool!=='open'||!views.recordError(localError(current.result.error,current.result.message))))errorEntry(current.result);
         if(current.tool==='open'&&current.result?.id)views.read(current.result);
         return;
       }

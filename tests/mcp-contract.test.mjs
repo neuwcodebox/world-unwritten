@@ -30,7 +30,7 @@ async function fixture(t, runner) {
   t.after(async () => {
     await Promise.allSettled(clients.map(c => c.close()));
     await app.close();
-    await fs.rm(root, { force: true, recursive: true });
+    await fs.rm(root, { force: true, recursive: true, maxRetries: 3 });
   });
   async function connect(transport) {
     const client = new Client({ name: 'contract-test', version: '1.0.0' });
@@ -79,7 +79,10 @@ test('HTTP and stdio expose the same minimal tool schemas and semantic results',
     assert.equal(next.structuredContent.nextCursor, undefined);
     assert.equal(new Set([...first.structuredContent.results, ...next.structuredContent.results].map(x => x.id)).size, 11);
     const opened = await client.callTool({ name: 'open', arguments: { id: 'harbor-0' } });
-    assert.deepEqual(Object.keys(opened.structuredContent), ['id', 'title', 'source', 'date', 'type', 'body']);
+    assert.deepEqual(Object.keys(opened.structuredContent), ['id', 'title', 'source', 'date', 'type', 'url', 'body']);
+    assert.equal(opened.structuredContent.url,'world://records/harbor-0');
+    const viaUrl=await client.callTool({name:'open',arguments:{id:opened.structuredContent.url}});
+    assert.deepEqual(viaUrl.structuredContent,opened.structuredContent);
     assert.equal(opened.structuredContent.body, 'Entry from the harbor clerk.');
     const missing = await client.callTool({ name: 'open', arguments: { id: 'absent' } });
     assert.deepEqual(JSON.parse(missing.content[0].text), { error: 'RECORD_UNAVAILABLE', message: 'That record is not available to you.' });

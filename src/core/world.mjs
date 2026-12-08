@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { atomic, append, check, digest, Fault, history, historyPage, id, manifest, readJson, withQueue, writeJson } from './files.mjs';
-import { canRead, describe, docsAt, Embedder, hasConfidentTextMatch, hybrid, norm } from './search.mjs';
+import { canRead, describe, docsAt, Embedder, hasConfidentTextMatch, hybrid, norm, pageLinks, recordId } from './search.mjs';
 
 import { WorldAccess } from './access.mjs';
 import { runSteward } from './steward.mjs';
@@ -172,9 +172,22 @@ export class World {
     await this.session(sid,identityId);return history(this.file(`sessions/${sid}/${kind==='chat'?'chat':'events'}.jsonl`),100);
   }
   async eventPage(sid,identityId,kind,before){
-    await this.access.identity(identityId);await this.session(sid,identityId);
+    const identity=await this.access.identity(identityId);await this.session(sid,identityId);
     check(before===undefined||Number.isSafeInteger(before)&&before>=0,'BAD_REQUEST','Invalid history cursor.');
-    return historyPage(this.file(`sessions/${sid}/${kind==='chat'?'chat':'events'}.jsonl`),100,before);
+    const page=await historyPage(this.file(`sessions/${sid}/${kind==='chat'?'chat':'events'}.jsonl`),100,before);
+    if(!page.rows.length)return page;
+    const links=pageLinks(await this.load((await this.meta()).head),identity);
+    const preview=doc=>doc.snippet==null?doc:{...doc,snippet:links(doc.snippet,{plain:true})};
+    const rows=page.rows.map(row=>{
+      if(kind==='chat')return row.role==='assistant'?{...row,text:links(row.text)}:row;
+      if(!row.result)return row;
+      if(row.tool==='open')return {...row,result:{...row.result,body:links(row.result.body)}};
+      if(row.tool==='interact')return {...row,result:{...row.result,text:links(row.result.text),documents:(row.result.documents??[]).map(preview)}};
+      if(row.tool==='search')return {...row,result:{...row.result,results:row.result.results.map(preview)}};
+      return row;
+    });
+    await this.assertSameAccess(identity);
+    return {...page,rows};
   }
   async load(revision){
     check(/^[a-f0-9]{24}$/.test(revision),'INVALID_WORKSPACE','Invalid revision.');
@@ -219,27 +232,29 @@ export class World {
           result={...out,revision};
         }
         if(tool==='open'){
-          check(id(args?.id),'NOT_FOUND','Document not found.',404);
-          let doc=docs.find(d=>d.id===args.id&&canRead(d,identity));
+          const key=recordId(args?.id);
+          check(key,'NOT_FOUND','Document not found.',404);
+          let available=docs,doc=docs.find(d=>d.id===key&&canRead(d,identity));
           check(doc,'NOT_FOUND','Document not found.',404);
           announce({phase:'working',step:'open',subject:doc.title});
           if(doc.status==='stub'){
             if(!write&&this.lib.runner)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
             check(this.lib.runner,'RUNNER_UNAVAILABLE','The document is not available yet.',503);
             const turn=await runSteward(this,meta,identity,sid,{tool,id:doc.id},signal,announce);
-            revision=turn.revision;doc=(await this.load(revision)).find(d=>d.id===args.id&&canRead(d,identity)&&d.status==='published');
+            revision=turn.revision;available=await this.load(revision);doc=available.find(d=>d.id===key&&canRead(d,identity)&&d.status==='published');
             check(doc,'NOT_FOUND','Document not found.',404);
             announce({phase:'working',step:'open',subject:doc.title});
           }
-          result=describe(doc,true);
+          result=describe(doc,true,pageLinks(available,identity));
         }
         if(tool==='interact'){
           check(typeof args?.action==='string'&&args.action.trim(),'BAD_ACTION','Enter one natural-language action.');
           check(this.lib.runner,'RUNNER_UNAVAILABLE','Codex is required to process this action.',503);
           const turn=await runSteward(this,meta,identity,sid,{tool,action:args.action},signal,announce);
           revision=turn.revision;const available=await this.load(revision);
-          result={status:turn.result.status,text:turn.result.text,documents:(turn.result.refs??[]).flatMap(ref=>{
-            const d=available.find(z=>z.id===ref&&canRead(z,identity));return d?[describe(d)]:[];
+          const links=pageLinks(available,identity);
+          result={status:turn.result.status,text:links(turn.result.text),documents:(turn.result.refs??[]).flatMap(ref=>{
+            const d=available.find(z=>z.id===ref&&canRead(z,identity));return d?[describe(d,false,links)]:[];
           })};
         }
         if(!write)signal?.throwIfAborted();
@@ -252,6 +267,12 @@ export class World {
       }
     };
     return perform();
+  }
+  async citePages(identityId,value){
+    const identity=await this.access.identity(identityId);
+    const links=pageLinks(await this.load((await this.meta()).head),identity);
+    await this.assertSameAccess(identity);
+    return links(value);
   }
   async recordChat(identity,sid,message){
     await this.session(sid,identity);await append(this.file(`sessions/${sid}/chat.jsonl`),{...message,at:new Date().toISOString()});

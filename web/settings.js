@@ -103,7 +103,6 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   function showIdentityRoles(){
     const who=selection().identityNames.find(x=>x.id===el('access-identity').value);
     roleChoices(el('edit-role-options'),who?.roles??[]);
-    el('access-save-hint').hidden=!who;
   }
   async function refreshAccess(preferred=el('access-identity').value){
     const [roles, people]=await Promise.all([api(endpoint('/roles')),api(endpoint('/identities'))]);
@@ -130,7 +129,6 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     form.reset();await refreshAccess();settingsMessage('Role created.');
   });
   async function refreshConnections(preferred){
-    el('remote-mcp-note').hidden=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
     const select=el('connection-identity');
     identityOptions(select,preferred||select.value||selection().identity);
     await refreshCredentials();
@@ -173,7 +171,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
       if(!el('settings-dialog').open||activeSettings!=='mcp'||currentView!==credentialView)return;
       el('credential-url').value=r.url;
       el('credential-token').value=r.token;
-      el('credential-box').hidden=false;form.reset();
+      el('credential-box').hidden=false;form.elements.label.value='';
       el('credential-url').focus();
       await refreshCredentials();
     }finally{issue.disabled=false;el('connection-identity').disabled=false;}

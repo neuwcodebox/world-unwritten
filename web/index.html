@@ -105,78 +105,80 @@
   </nav>
   <div class="settings-body">
     <section data-panel="world">
-      <p class="settings-hint">Edits apply to future turns. Existing records stay unchanged.</p>
-      <form id="edit-definition" class="form-stack">
-        <label>World name<input name="title" required maxlength="100"></label>
-        <label>Starting point<textarea name="seed" rows="5" required></textarea></label>
-        <label>Generation rules<textarea name="policy" rows="4"></textarea></label>
-        
-        <div class="form-actions"><button id="reload-definition" class="quiet" type="button" hidden>Load current version</button><button>Save changes</button></div>
+      <form id="edit-definition" class="settings-stack">
+        <div class="settings-group">
+          <label class="setting-row"><span>World name</span><input name="title" required maxlength="100"></label>
+          <label class="setting-row"><span>Starting point</span><textarea name="seed" rows="5" required></textarea></label>
+          <label class="setting-row"><span>Generation rules</span><textarea name="policy" rows="4"></textarea></label>
+        </div>
+        <div class="settings-actions"><button id="reload-definition" class="quiet" type="button" hidden>Load current version</button><button>Save changes</button></div>
       </form>
     </section>
     <section data-panel="agents" hidden>
-      <p class="settings-hint">Blank fields use Codex defaults. Characters use the master settings.</p>
-      <div class="row"><button id="doctor" class="quiet" type="button">Check Codex login</button><button id="model-catalog" class="quiet" type="button">List available models</button></div><p id="doctor-output" class="helper" role="status"></p>
+      <div class="settings-group">
+        <div class="setting-row"><h3>Codex</h3><div class="settings-tools"><button id="doctor" class="quiet" type="button">Check login</button><button id="model-catalog" class="quiet" type="button">List models</button></div></div>
+        <p id="doctor-output" class="settings-result helper" role="status"></p>
+      </div>
       <datalist id="models"></datalist><datalist id="master-efforts"></datalist><datalist id="player-efforts"></datalist>
-      <form id="set-agents" class="agents-form">
-        <fieldset><legend>Master</legend><p class="helper">Runs the world and its characters.</p><label>Model<input name="masterModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="masterEffort" list="master-efforts" maxlength="48" placeholder="Default"></label></fieldset>
-        <fieldset><legend>Assistant</legend><p class="helper">Explores records and helps you act.</p><label>Model<input name="playerModel" list="models" maxlength="100" placeholder="Codex default"></label><label>Reasoning effort<input name="playerEffort" list="player-efforts" maxlength="48" placeholder="Default"></label></fieldset>
-        <button>Save AI settings</button>
+      <form id="set-agents" class="settings-stack">
+        <fieldset class="settings-group"><legend>Master</legend>
+          <label class="setting-row"><span>Model</span><input name="masterModel" list="models" maxlength="100" placeholder="Codex default"></label>
+          <label class="setting-row"><span>Reasoning effort</span><input name="masterEffort" list="master-efforts" maxlength="48" placeholder="Default"></label>
+        </fieldset>
+        <fieldset class="settings-group"><legend>Assistant</legend>
+          <label class="setting-row"><span>Model</span><input name="playerModel" list="models" maxlength="100" placeholder="Codex default"></label>
+          <label class="setting-row"><span>Reasoning effort</span><input name="playerEffort" list="player-efforts" maxlength="48" placeholder="Default"></label>
+        </fieldset>
+        <div class="settings-actions"><button>Save models</button></div>
       </form>
     </section>
     <section data-panel="access" hidden>
-      <header class="settings-intro">
-        <h3>Who can see which records?</h3>
-        <p>Choose who you explore as. Everyone can see public records; roles grant access to records marked for that role.</p>
-      </header>
-      <form id="edit-roles" class="form-stack settings-block">
-        <label>Explorer<select id="access-identity" name="identity" required></select></label>
-        <fieldset><legend>Record access roles</legend><div class="role-options" id="edit-role-options"></div></fieldset>
-        <p class="helper" id="access-save-hint">Changes also apply to apps connected as this explorer.</p>
-        <div class="row settings-actions"><button type="button" id="connect-explorer" class="quiet">Connect an external AI as this explorer</button><button>Save roles</button></div>
+      <form id="edit-roles" class="settings-stack">
+        <div class="settings-group">
+          <label class="setting-row"><span>Explorer</span><select id="access-identity" name="identity" required></select></label>
+          <div class="setting-row"><span id="roles-label">Record access roles</span><div class="role-options" id="edit-role-options" role="group" aria-labelledby="roles-label"></div></div>
+        </div>
+        <div class="settings-actions"><button type="button" id="connect-explorer" class="quiet">Connect external AI</button><button>Save roles</button></div>
       </form>
       <details class="settings-details"><summary>Add an explorer</summary>
-        <form id="new-identity" class="form-stack">
-          <label>Display name<input name="label" maxlength="100" required placeholder="Archivist"></label>
-          <fieldset><legend>Record access roles (optional)</legend><div class="role-options" id="new-role-options"></div></fieldset>
-          <details class="technical-details"><summary>Custom ID (optional)</summary><label>Explorer ID<input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" placeholder="archivist"></label></details>
-          <button>Add explorer</button>
+        <form id="new-identity" class="settings-stack">
+          <div class="settings-group">
+            <label class="setting-row"><span>Display name</span><input name="label" maxlength="100" required placeholder="Archivist"></label>
+            <div class="setting-row"><span id="new-roles-label">Record access roles</span><div class="role-options" id="new-role-options" role="group" aria-labelledby="new-roles-label"></div></div>
+          </div>
+          <details class="settings-details settings-advanced"><summary>Custom ID (optional)</summary><label class="setting-row"><span>Explorer ID</span><input name="identity" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" placeholder="archivist"></label></details>
+          <div class="settings-actions"><button>Add explorer</button></div>
         </form>
       </details>
       <details class="settings-details"><summary>Add a role</summary>
-        <form id="new-role" class="form-stack">
-          <p class="helper">A role only unlocks records marked with it. Adding a role alone does not change any record’s access.</p>
-          <div class="settings-form"><label>Role name<input name="label" maxlength="100" required placeholder="Archive staff"></label><label>Role ID<input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label></div>
-          <p class="helper">Use the Role ID when setting access in a world record.</p>
-          <button>Add role</button>
+        <form id="new-role" class="settings-stack">
+          <div class="settings-group">
+            <label class="setting-row"><span>Role name</span><input name="label" maxlength="100" required placeholder="Archive staff"></label>
+            <label class="setting-row"><span>Role ID</span><input name="role" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="72" required placeholder="archive"></label>
+          </div>
+          <div class="settings-actions"><button>Add role</button></div>
         </form>
       </details>
     </section>
     <section data-panel="mcp" hidden>
-      <header class="settings-intro">
-        <h3>Connect an external AI app</h3>
-        <p>Only needed if you want another app to search, read, or act in this world via MCP. The built-in assistant needs no connection.</p>
-      </header>
-      <p id="remote-mcp-note" class="helper" hidden>This preview is for the browser. The local MCP address is for an app on the world’s host.</p>
-      <div class="settings-block form-stack">
-        <label>Connect as<select id="connection-identity" aria-describedby="connect-hint"></select></label>
-        <p id="connect-hint" class="helper">The app can see exactly what this explorer can. To change that, edit the explorer’s roles.</p>
-        <form id="issue-credential" class="settings-form"><label>App name<input name="label" maxlength="80" placeholder="My desktop assistant"></label><button id="issue">Get connection details</button></form>
-      </div>
-      <div id="credential-box" hidden class="credential-box">
-        <h3>Set up the other app</h3>
-        <p>In its MCP settings, select Streamable HTTP and enter this address and token.</p>
-        <div class="credential-fields">
-          <label>MCP address<input id="credential-url" type="text" readonly></label><button id="copy-mcp-url" type="button" class="quiet">Copy address</button>
-          <label>Bearer token<input id="credential-token" type="text" readonly></label><button id="copy-mcp-token" type="button" class="quiet">Copy token</button>
+      <form id="issue-credential" class="settings-stack">
+        <div class="settings-group">
+          <label class="setting-row"><span>Connect as</span><select id="connection-identity"></select></label>
+          <label class="setting-row"><span>App name</span><input name="label" maxlength="80" placeholder="My desktop assistant"></label>
         </div>
-        <p class="helper">This address is for apps on the machine running the world. A browser preview link is not an MCP address.</p>
-        <p class="helper">If the app asks for an Authorization header, enter “Bearer ” followed by the token.</p>
-        <p class="helper">Copy the token now. You can’t see it again after closing this panel.</p>
-        <div class="row"><button id="copy-credential" type="button" class="quiet">Copy details</button><button id="dismiss-credential" type="button" class="quiet">Hide details</button></div>
-      </div>
-      <section class="connection-list-section">
-        <h3>Issued connections</h3>
+        <div class="settings-actions"><button id="issue">Create connection</button></div>
+      </form>
+      <section id="credential-box" hidden class="settings-stack" aria-labelledby="credential-title">
+        <h3 id="credential-title" class="settings-section-title">Streamable HTTP</h3>
+        <div class="settings-group">
+          <div class="setting-row"><label for="credential-url">Local MCP address</label><div class="setting-copy"><input id="credential-url" type="text" readonly><button id="copy-mcp-url" type="button" class="quiet">Copy address</button></div></div>
+          <div class="setting-row"><label for="credential-token">Bearer token</label><div class="setting-copy"><input id="credential-token" type="text" readonly><button id="copy-mcp-token" type="button" class="quiet">Copy token</button></div></div>
+        </div>
+        <p class="helper">This token is only shown once.</p>
+        <div class="settings-actions"><button id="dismiss-credential" type="button" class="quiet">Hide details</button><button id="copy-credential" type="button">Copy details</button></div>
+      </section>
+      <section class="settings-stack">
+        <h3 class="settings-section-title">Issued connections</h3>
         <div id="credential-list" class="credential-list"></div>
       </section>
     </section>

@@ -108,11 +108,12 @@ export function createJobManager({runner,onError}){
       },scope);
     }
 
-    const text=await runner.player({
+    const draft=await runner.player({
       key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:controller.signal,announce,onTool,
       prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
     });
-    check(text,'RUNNER_CONTRACT','The assistant returned no reply.',502);
+    check(draft,'RUNNER_CONTRACT','The assistant returned no reply.',502);
+    const text=await world.citePages(identity,draft);
     await world.recordChat(identity,sid,{role:'assistant',text,turn:job.id});
     return {text};
   }

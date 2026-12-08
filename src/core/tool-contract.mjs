@@ -3,13 +3,14 @@ import { z } from 'zod/v4';
 import { Fault, digest } from './files.mjs';
 
 const nonBlank = z.string().min(1).regex(/\S/);
-const recordId = nonBlank.describe('A record ID returned by search or in an action result.');
+const recordId = nonBlank.describe('The URL of the page to open, or its record ID from a tool result.');
 const recordHeader = {
   id: recordId,
   title: z.string().describe('The record title.'),
   source: z.string().describe('Who or what the record comes from.'),
   date: z.string().describe('The date as shown in the record.'),
-  type: z.string().optional().describe('The kind of record, when provided.'),
+  type: z.string().optional().describe('The kind of page, such as an article, forum post or report.'),
+  url: z.string().optional().describe('Address in this world. Pass it as id to open; cite with [page title](url). It is not an outside website.'),
 };
 const preview = z.strictObject({
   ...recordHeader,
@@ -32,7 +33,7 @@ export const toolDefinitions = {
   },
   open: {
     title: 'Read a record',
-    description: 'Read a record in full using its ID from a search or action result. Use this to inspect its exact wording, source, or date rather than relying on a search excerpt.',
+    description: 'Read a page in full using its URL or ID from search, an action result, or a citation in a page. Follow citations with open; they lead to other pages in this world.',
     inputSchema: z.strictObject({ id: recordId }),
     outputSchema: z.strictObject({
       ...recordHeader,
@@ -61,8 +62,8 @@ export const dynamicTools = Object.entries(toolDefinitions).map(([name, { descri
 });
 
 function header(record) {
-  const { id, title, source, date, type } = record;
-  return { id, title, source, date, ...(type === undefined ? {} : { type }) };
+  const { id, title, source, date, type, url } = record;
+  return { id, title, source, date, ...(type === undefined ? {} : { type }), ...(url === undefined ? {} : { url }) };
 }
 
 function recordPreview(record) {

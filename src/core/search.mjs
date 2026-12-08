@@ -15,7 +15,7 @@ export function parseDoc(raw, filename) {
   let meta;
   try { meta=JSON.parse(match[1]); } catch { throw new Fault('INVALID_CONTENT',`Invalid JSON front matter: ${filename}`); }
   check(id(meta?.id) && id(meta.type) && typeof meta.title==='string' && meta.title.trim() && meta.title.length<=180 && typeof meta.source==='string' && meta.source.trim() && meta.source.length<=240 && typeof meta.date==='string' && meta.date.length<=100 && Array.isArray(meta.access) && meta.access.length && meta.access.every(s=>typeof s==='string' && /^(public|(?:role|identity):[a-z0-9][a-z0-9_-]{0,71})$/.test(s)) && (meta.aliases===undefined || Array.isArray(meta.aliases) && meta.aliases.every(s=>typeof s==='string'&&s.length<=120)) && (meta.status===undefined || ['published','stub'].includes(meta.status)), 'INVALID_CONTENT',`Invalid metadata: ${filename}`);
-  const parsed={id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),version:digest(raw).slice(0,16)};
+  const parsed={id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
   if(parsed.status==='published')check(parsed.body,'INVALID_CONTENT',`Empty published document: ${filename}`);
   return parsed;
 }
@@ -31,8 +31,38 @@ export async function docsAt(root, files) {
   return docs;
 }
 export const canRead = (doc, identity) => doc.access.some(a=>a==='public'||a===`identity:${identity.id}`||identity.roles.includes(a.slice(5))&&a.startsWith('role:'));
+const linkPrefix='world://records/';
+export const recordUrl = id => linkPrefix+id;
+export function recordId(value){
+  if(typeof value!=='string')return null;
+  const key=value.startsWith(linkPrefix)?value.slice(linkPrefix.length):value;
+  return id(key)?key:null;
+}
+const filenameKey = name => name.normalize('NFC').toLowerCase().split('/').at(-1);
+const fragment = /\[([^\]\n]{1,180})\]\((world:\/\/records\/[a-z0-9][a-z0-9_-]{0,71}|[a-z0-9][a-z0-9_-]{0,71}|[\p{L}\p{N}_/.-]+\.md)\)|\[(?:`)?([\p{L}\p{N}_/.-]+\.md)(?:`)?\]/giu;
+export function pageLinks(docs, identity){
+  const byId=new Map(docs.map(doc=>[doc.id,doc]));
+  const byFilename=new Map();
+  for(const doc of docs){
+    const key=filenameKey(doc.filename??doc.id+'.md');
+    byFilename.set(key,byFilename.has(key)?null:doc);
+  }
+  return (body,{plain=false}={})=>String(body).replace(fragment,(_match,label,target,legacy)=>{
+    const ref=target??legacy;
+    const key=recordId(ref);
+    const doc=key?byId.get(key):byFilename.get(filenameKey(ref));
+    // Match legacy basenames before filtering by role so that permissions cannot
+    // make an inherently ambiguous legacy citation resolve to a different page.
+    if(!doc||!canRead(doc,identity))return '…';
+    const title=doc.title.replace(/[\[\]\r\n]/g,' ').trim();
+    return plain?title:'['+title+']('+recordUrl(doc.id)+')';
+  });
+}
 const snippet = body => body.replace(/\s+/g,' ').slice(0,230);
-export const describe = (doc, full=false) => ({id:doc.id,title:doc.title,source:doc.source,date:doc.date,type:doc.type,version:doc.version,...(full?{body:doc.body}:{snippet:snippet(doc.body)})});
+export const describe = (doc, full=false, linkContent=body=>body) => ({
+  id:doc.id,title:doc.title,source:doc.source,date:doc.date,type:doc.type,version:doc.version,url:recordUrl(doc.id),
+  ...(full?{body:linkContent(doc.body)}:{snippet:snippet(linkContent(doc.body,{plain:true}))}),
+});
 
 export function hasConfidentTextMatch(docs, query){
   const q=norm(query);
@@ -130,7 +160,8 @@ export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnl
   }
   signal?.throwIfAborted();
   const ranked=[...ranks.values()].sort((a,b)=>Number(b.exact)-Number(a.exact)||b.fusion-a.fusion||ord(a.doc.id,b.doc.id));
-  const results=ranked.slice(offset,offset+limit).map(r=>({...describe(r.doc),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
+  const linkContent=pageLinks(docs,identity);
+  const results=ranked.slice(offset,offset+limit).map(r=>({...describe(r.doc,false,linkContent),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
   return {query,mode,results,
     ...(ranked.length>offset+limit?{nextOffset:offset+limit}:{})};
 }

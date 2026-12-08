@@ -37,19 +37,48 @@ function workDetail(item){
 }
 export function mountViews({button,invoke,prime}){
   const feed=el('feed'), dialog=el('record-dialog');
-  const read=doc=>{
-    if(!doc.body)return invoke('open',{id:doc.id});
+  const readerHistory=[];
+  let currentPage=null,openPending=null;
+  dialog.addEventListener('close',()=>{
+    currentPage=null;readerHistory.length=0;
+    if(openPending?.nested)openPending.dismissed=true;
+  });
+  function recordError(message){
+    const pending=openPending;openPending=null;
+    if(!dialog.open||!pending?.nested)return false;
+    pending.feedback.textContent=message||t('This page is unavailable.');
+    return true;
+  }
+  async function openPage(id){
+    if(openPending)return;
+    const nested=dialog.open;
+    const feedback=nested?el('record-content').querySelector('.reader-status'):null;
+    if(feedback)feedback.textContent=t('Loading page…');
+    const pending={nested,feedback,dismissed:false};openPending=pending;
+    if(!await invoke('open',{id})&&openPending===pending)recordError();
+  }
+  function renderReader(doc){
     el('record-title').textContent=doc.title||t('Record');
     const body=el('record-content');clear(body);
+    if(readerHistory.length)body.append(button(t('Back to previous page'),()=>{
+      currentPage=readerHistory.pop();renderReader(currentPage);
+    },'quiet'));
     if(doc.source||doc.date)body.append(text('p',[doc.source,doc.date].filter(Boolean).join(' · '),'record-meta'));
-    body.append(prose(doc.body));
+    const status=text('p','','reader-status helper');status.setAttribute('role','status');body.append(status,prose(doc.body));
     if(!dialog.open)dialog.showModal();
     el('record-title').tabIndex=-1;el('record-title').focus();
-  };
+  }
+  function read(doc){
+    if(!doc.body)return openPage(doc.url??doc.id);
+    const pending=openPending;openPending=null;
+    if(pending?.dismissed)return;
+    if(dialog.open&&currentPage)readerHistory.push(currentPage);
+    currentPage=doc;renderReader(doc);
+  }
   function inline(node,value){
-    for(const part of String(value).split(/(\[[^\]\n]{1,180}\]\([a-z0-9][a-z0-9_-]{0,71}\)|\*\*[^*\n]+\*\*|`[^`\n]+`)/g)){
-      const link=part.match(/^\[([^\]]+)\]\(([a-z0-9][a-z0-9_-]{0,71})\)$/);
-      if(link)node.append(button(link[1],()=>invoke('open',{id:link[2]}),'record-link'));
+    for(const part of String(value).split(/(\[[^\]\n]{1,180}\]\((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71}\)|\*\*[^*\n]+\*\*|`[^`\n]+`)/g)){
+      const link=part.match(/^\[([^\]]+)\]\(((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71})\)$/);
+      if(link)node.append(button(link[1],()=>openPage(link[2]),'record-link'));
       else if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)node.append(text('strong',part.slice(2,-2)));
       else if(part.startsWith('`')&&part.endsWith('`')&&part.length>2)node.append(text('code',part.slice(1,-1)));
       else node.append(document.createTextNode(part));
@@ -173,7 +202,9 @@ export function mountViews({button,invoke,prime}){
     const line=group.querySelector('.progress-line');
     if(line.dataset.label!==current.label){
       line.dataset.label=current.label;
-      line.replaceChildren(icon(current.icon),text('span',current.label));
+      const mark=current.icon==='brand'?text('span','','progress-indicator'):icon(current.icon);
+      mark.setAttribute('aria-hidden','true');
+      line.replaceChildren(mark,text('span',current.label));
     }
     group.dataset.phase=phase;
     const details=group.querySelector('.work-steps');
@@ -198,10 +229,10 @@ export function mountViews({button,invoke,prime}){
       const item=text('article','','log-entry');
       const title=t({search:'Search',open:'Open record',interact:'Action'}[row.tool]??row.tool);
       item.append(text('strong',title),text('time',localDate(row.at,{hour:'numeric',minute:'2-digit'})));
-      item.append(text('p',row.input?.query??row.result?.title??row.input?.id??row.input?.action??''));
+      item.append(text('p',row.input?.query??row.result?.title??row.input?.action??''));
       if(row.error)item.append(text('small',t('Not completed')));
       body.append(item);
     }
   }
-  return {render,progress,log,read};
+  return {render,progress,log,read,recordError};
 }
