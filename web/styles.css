@@ -149,6 +149,7 @@ html[lang=ko] :is(.library h1,.empty h2,.reading h2){font-family:var(--body);fon
 .empty p{color:var(--muted);margin:.6rem 0 .45rem}
 .input-zone{grid-area:input;padding:.6rem clamp(.85rem,3.8vw,2.1rem) max(1rem,env(safe-area-inset-bottom));background:var(--page);border-block-start:1px solid var(--line)}
 #composer{display:grid;gap:.35rem}
+.fiction-notice{margin:0;color:var(--muted);font-size:.8rem;line-height:1.4;text-align:center}
 .compose-row{display:flex;align-items:end;gap:.35rem;border:1px solid #acbfb4;background:var(--paper);padding:.35rem;border-radius:13px}
 .compose-row:focus-within{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
 .compose-row textarea{flex:1;border:0;outline:0;background:transparent;resize:none;min-block-size:42px;max-block-size:130px;padding:.55rem .4rem;field-sizing:content;line-height:1.35}

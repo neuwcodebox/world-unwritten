@@ -357,7 +357,12 @@ el('language').onchange=pipe(async e=>{
 });
 paintMode();
 el('composer').onsubmit=pipe(async()=>{const input=el('input');const raw=input.value,v=raw.trim(),mode=state.mode;if(!v||state.job)return;const sent=await invoke(mode,mode==='chat'?v:mode==='search'?{query:v}:{action:v});if(sent){if(state.mode===mode&&input.value===raw)input.value='';if(drafts[mode]===raw)drafts[mode]='';}});
-el('input').onkeydown=e=>{if(!e.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el('composer').requestSubmit();}};
+el('input').onkeydown=e=>{
+  if(e.key!=='Enter'||e.isComposing||e.keyCode===229||e.shiftKey)return;
+  if(!e.ctrlKey&&!e.metaKey&&(state.mode!=='chat'||e.altKey))return;
+  e.preventDefault();
+  if(!e.repeat&&!el('send').disabled)el('composer').requestSubmit();
+};
 el('stop').onclick=pipe(()=>state.job&&api('/api/jobs/'+state.job+'/cancel',{}));
 for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{
   if(!state.job||el('approve').disabled)return;
