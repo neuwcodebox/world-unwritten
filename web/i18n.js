@@ -1,6 +1,6 @@
 const ko={
   'Skip to workspace':'작업 화면으로 건너뛰기','All worlds':'세계 목록','Language':'언어','Activity log':'활동 기록',
-  'Table':'표','World settings':'세계 설정','Worlds':'세계','New world':'새 세계','The Beacon Ledger':'등대의 기록','Try an example world':'예제 세계 열기',
+  'Table':'표','World settings':'세계 설정','Worlds':'세계','New world':'새 세계','Second Korean War · First morning':'제2차 한국전쟁 · 개전 첫날 아침','Try an example world':'예제 세계 열기',
   'World workspace':'세계 작업 공간','Identity':'신원','Session':'세션','New session':'새 세션',
   'Sessions':'세션','Untitled session':'제목 없는 세션','Loading sessions…':'세션 불러오는 중…','No sessions for this explorer.':'이 신원으로 시작한 세션이 없어요.',
   'Workspace views':'화면 선택','Chat':'대화','Records':'기록','Actions':'행동','Exploration':'탐색','Session entries':'세션 내용',

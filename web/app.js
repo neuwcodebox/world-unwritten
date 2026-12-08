@@ -280,7 +280,7 @@ async function invoke(tool,input){
   return true;
 }
 el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
-el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
+el('sample').onclick=pipe(()=>makeWorld({example:true}));
 let sessionRows=[],sessionListRead=0,creatingSession=false;
 function paintSessionList(identity){
   el('session-list').replaceChildren(...sessionRows.map(row=>navigationRow({

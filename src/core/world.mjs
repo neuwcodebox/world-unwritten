@@ -17,7 +17,8 @@ function toolContext(args){
 
 const template = fileURLToPath(new URL('../../templates/world/',import.meta.url));
 const slug = s => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,45);
-const exampleSeed = '# The Beacon Ledger\n\nPort Lumen trades in navigation glass. A cargo ferry, the Whitewake, is overdue.\nThe port log and a fisherman report different things. Start with these documents and let the truth develop consistently from reasonable investigations.\n';
+const exampleTitle = 'Second Korean War';
+const exampleSeed = `# ${exampleTitle}\n\nIn this fictional world, war broke out again on the Korean Peninsula before dawn. The world starts on the morning of the first day of the war.\n`;
 const defaultPolicy = '# Generation policy\n\nBuild out this world as people explore it. Decide relevant details that the seed and prior records leave open, then make them available through concrete records and events. Keep continuity across discoveries. Give people what they can observe or access from their position. An investigation can uncover a lead, encounter disagreement, or reach a dead end. Actions have consequences within this world only.\n';
 
 const modelName = /^[a-zA-Z0-9._:/-]{1,100}$/;
@@ -48,6 +49,7 @@ export class Library {
     return out.sort((a,b)=>a.title.localeCompare(b.title));
   }
   async create({title,seed,policy,example=false,model}){
+    if(example&&title===undefined)title=exampleTitle;
     check(typeof title==='string'&&title.trim()&&title.length<=100,'INVALID_WORLD','A world title of up to 100 characters is required.');
     if(!example)check(typeof seed==='string'&&seed.trim(),'INVALID_WORLD','Seed text is required.');
     check(policy===undefined||typeof policy==='string','INVALID_WORLD','Invalid generation policy.');
@@ -62,11 +64,10 @@ export class Library {
       await atomic(path.join(rev,'seed.md'),example?exampleSeed:seed.trim()+'\n');
       await atomic(path.join(rev,'policy.md'),policy?.trim()||defaultPolicy);
       await atomic(path.join(rev,'world','index.md'),'# World index\n\nLink durable entities and events here.\n');
-      if(example)await fs.cp(path.join(template,'example'),rev,{recursive:true,force:true});
       const files=await manifest(rev);const head=digest(JSON.stringify(files)).slice(0,24);
       await fs.rename(rev,path.join(base,'revisions',head));
-      await writeJson(path.join(base,'world.json'),{schema:1,id:worldId,title:title.trim(),head,model:model??null,...(example?{template:'beacon-ledger'}:{})});
-      await writeJson(path.join(base,'auth.json'),{roles:example?[{id:'archive',label:'Port archive staff'}]:[],identities:[{id:'visitor',label:'Visitor',roles:[],credentials:[]}]});
+      await writeJson(path.join(base,'world.json'),{schema:1,id:worldId,title:title.trim(),head,model:model??null,...(example?{template:'second-korean-war'}:{})});
+      await writeJson(path.join(base,'auth.json'),{roles:[],identities:[{id:'visitor',label:'Visitor',roles:[],credentials:[]}]});
       return await this.get(worldId);
     }catch(e){await fs.rm(base,{recursive:true,force:true});throw e;}
   }

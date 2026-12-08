@@ -7,6 +7,7 @@ import { Library } from '../src/core/world.mjs';
 import { createToolContract } from '../src/core/tool-contract.mjs';
 import { hybrid, parseSearch } from '../src/core/search.mjs';
 import { writeJson } from '../src/core/files.mjs';
+import { createHarbourWorld } from './fixtures/harbour.mjs';
 
 const visitor={id:'visitor',roles:[]};
 
@@ -96,7 +97,7 @@ test('nearby searches rank in parallel, share one master turn and receive separa
     })+'\n---\nA missing table with the requested dates.');
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[],absent});
   }};
-  const world=await new Library(root,runner,{lexicalOnly:true}).create({title:'Coast',example:true});
+  const world=await createHarbourWorld(new Library(root,runner,{lexicalOnly:true}),'Coast');
   const sid=await world.newSession('visitor');
   const rank=world.search.bind(world);
   let concurrent=0,peak=0;
@@ -136,7 +137,7 @@ test('different sessions keep separate master turns even under concurrent search
     turns.push({chat,queries:request.searches.map(x=>x.query)});
     await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
   }};
-  const world=await new Library(root,runner,{lexicalOnly:true}).create({title:'Coast',example:true});
+  const world=await createHarbourWorld(new Library(root,runner,{lexicalOnly:true}),'Coast');
   const a=await world.newSession('visitor'),b=await world.newSession('visitor');
   await world.invoke('visitor',a,'open',{id:'harbour-log'});
   await world.invoke('visitor',b,'open',{id:'witness'});

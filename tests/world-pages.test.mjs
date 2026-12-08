@@ -43,7 +43,9 @@ test('the assistant, search, stored article citations, and nested reader share a
     },
   };
   const lib=new Library(root,runner,{lexicalOnly:true});
-  const world=await lib.create({title:'Rising seas',example:true});const meta=await world.meta();const sid=await world.newSession('visitor');
+  const world=await lib.create({title:'Rising seas',seed:'Sea levels have risen around the world.'});
+  await world.access.addRole({role:'archive',label:'Archive staff'});
+  const meta=await world.meta();const sid=await world.newSession('visitor');
   await world.invoke('visitor',sid,'interact',{action:'Collect observation reports.'});
   const stored=world.file(`revisions/${(await world.meta()).head}/content/world/korea-global-sea-level-2054.md`);
   const bytes=await fs.readFile(stored,'utf8');

@@ -14,6 +14,7 @@ import { append, digest, Fault, writeJson } from '../src/core/files.mjs';
 import { launchHttp } from '../src/transport/http.mjs';
 import { jobReceipts } from '../src/transport/jobs.mjs';
 import { fullText, hybrid } from '../src/core/search.mjs';
+import { createHarbourWorld } from './fixtures/harbour.mjs';
 
 const docs=(id,title,body,access=['public'])=>({id,title,body,access,aliases:[],date:'today',source:'fixture',type:'post',version:id,status:'published'});
 const txt=(id,title,body,access=['public'])=>'---\n'+JSON.stringify({id,title,access,date:'today',source:'fixture',type:'record'})+'\n---\n'+body+'\n';
@@ -21,10 +22,29 @@ async function harness(t,runner=null,options={}){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'world-unwritten-test-'));
   t.after(()=>fs.rm(root,{force:true,recursive:true}));
   const lib=new Library(root,runner,{lexicalOnly:true,...options});
-  const w=await lib.create({title:'Test harbour',example:true});
+  const w=await createHarbourWorld(lib);
   const sid=await w.newSession('visitor');
   return {root,lib,w,sid};
 }
+test('the default example starts on the first morning with its records still unwritten',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'world-unwritten-example-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const library=new Library(root,null,{lexicalOnly:true});
+  const app=await launchHttp({library});t.after(()=>app.close());
+  const headers={'x-world-owner':app.owner,'content-type':'application/json'};
+  const home=await fetch(app.origin).then(r=>r.text());
+  assert.match(home,/<small>Second Korean War · First morning<\/small>/);
+  const response=await fetch(app.origin+'/api/worlds',{method:'POST',headers,body:JSON.stringify({example:true})});
+  assert.equal(response.status,201);
+  const {id,title,head}=await response.json();
+  assert.equal(title,'Second Korean War');
+  const definition=await fetch(app.origin+`/api/worlds/${id}/definition`,{headers}).then(r=>r.json());
+  assert.match(definition.seed,/Korean Peninsula before dawn/);
+  assert.match(definition.seed,/morning of the first day of the war/);
+  const world=await library.get(id);
+  assert.deepEqual(await world.load(head),[]);
+  assert.deepEqual(await world.access.roles(),[]);
+});
 test('hybrid search merges deterministic lexical and semantic candidates without embedding secret text',async()=>{
   const seen=[];
   const embedder={key:'fixture',embed:async text=>{seen.push(text);return text.includes('boat')||text.includes('blue glow')?[1,0]:[0,1];}};
