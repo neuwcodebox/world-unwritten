@@ -1,34 +1,26 @@
-import { abortable, digest, Fault, readJson, writeJson } from './files.mjs';
+import { abortable, Fault } from './files.mjs';
 import { norm } from './search.mjs';
 import { runSteward } from './steward.mjs';
 
 // Collect parallel tool calls from the same conversation turn without delaying
-// published reads, cursor pages, or already reviewed queries.
+// published reads or cursor pages.
 const collectMs=40;
-function lookup(world,{identity,sid,query,terms,filters}){
-  const scoped=Object.keys(filters).length>0;
-  const key=scoped?JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null]):norm(query);
-  return revision=>world.file('search-attempts/'+digest(JSON.stringify([revision,sid,identity.id,[...identity.roles].sort(),key]))+'.json');
+function searchKey({terms,filters}){
+  return JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null]);
 }
-async function reviewed(lookup,out,revision,listing){
-  return await readJson(lookup(revision),null)??(listing&&out.results.length?await readJson(lookup('listing'),null):null);
-}
-const response=(out,revision,attempt,scoped)=>({...out,revision,
-  ...(scoped?{availability:out.results.length?'available':attempt?.absence==='confirmed'?'absent':attempt?'unconfirmed':'not_indexed'}:{}),
+const response=(out,revision,scoped,reviewed=false,absent=false)=>({...out,revision,
+  ...(scoped?{availability:out.results.length?'available':absent?'absent':reviewed?'unconfirmed':'not_indexed'}:{}),
 });
 
 export class SearchReviews {
   constructor(world){this.world=world;this.pending=new Map();}
   async complete(call){
-    const {world}=this, lookupFile=lookup(world,call);
+    const {world}=this;
     const {terms,filters,offset,docs,revision,identity,sid,chatTurn,signal}=call;
     const listing=!terms,scoped=listing||Object.keys(filters).length>0;
-    const attempt=await readJson(lookupFile(revision),null);
-    const materialized=listing&&!attempt&&await readJson(lookupFile('listing'),null);
-    if(offset||attempt||materialized||typeof world.lib.runner?.master!=='function'){
+    if(offset||typeof world.lib.runner?.master!=='function'){
       const out=await world.search(docs,identity,call.query,{offset,signal});
-      const prior=attempt??(out.results.length?materialized:null);
-      if(offset||prior||typeof world.lib.runner?.master!=='function')return response(out,revision,prior,scoped);
+      return response(out,revision,scoped);
     }
     const group=JSON.stringify([sid,chatTurn,identity.id,[...identity.roles].sort()]);
     return abortable(()=>new Promise((resolve,reject)=>{
@@ -39,7 +31,7 @@ export class SearchReviews {
           this.world.queue(()=>this.flush(entries)).catch(error=>entries.forEach(x=>x.reject(error)));
         },collectMs);
       }
-      this.pending.get(group).push({query:call.query,terms,filters,signal,announce:call.announce,identity,sid,listing,scoped,lookupFile,resolve,reject});
+      this.pending.get(group).push({query:call.query,terms,filters,signal,announce:call.announce,identity,sid,listing,scoped,resolve,reject});
     }),signal);
   }
   async flush(entries){
@@ -55,39 +47,34 @@ export class SearchReviews {
     try{
       active();signal.throwIfAborted();await world.assertSameAccess(identity);
       const meta=await world.meta(),docs=await world.load(meta.head);
-      const resolved=await Promise.all(calls.map(async call=>{
-        if(call.signal?.aborted)return null;
-        try{
-          const out=await world.search(docs,identity,call.query,{signal:call.signal});
-          const attempt=await reviewed(call.lookupFile,out,meta.head,call.listing);
-          if(attempt){call.resolve(response(out,meta.head,attempt,call.scoped));return null;}
-          return {call,out,key:call.lookupFile(meta.head)};
-        }catch(error){call.reject(error);return null;}
-      }));
-      const outstanding=resolved.filter(x=>x&&!x.call.signal?.aborted);
-      if(!outstanding.length)return;
-      activeCalls=outstanding.map(row=>row.call);active();signal.throwIfAborted();
-      const distinct=new Map();
-      for(const row of outstanding)if(!distinct.has(row.key))distinct.set(row.key,{...row,id:'q'+(distinct.size+1)});
-      const searches=[...distinct.values()].map(({id,call,out})=>({
+      const unique=new Map();
+      for(const call of calls){
+        if(call.signal?.aborted)continue;
+        const key=searchKey(call);
+        if(!unique.has(key))unique.set(key,{id:'q'+(unique.size+1),calls:[]});
+        unique.get(key).calls.push(call);
+      }
+      const ready=(await Promise.all([...unique.values()].map(async row=>{
+        const call=row.calls[0];
+        try{return {...row,call,out:await world.search(docs,identity,call.query,{signal})};}
+        catch(error){for(const waiting of row.calls)waiting.reject(error);return null;}
+      }))).filter(row=>row&&row.calls.some(call=>!call.signal?.aborted));
+      if(!ready.length)return;
+      activeCalls=ready.flatMap(row=>row.calls);active();signal.throwIfAborted();
+      const searches=ready.map(({id,call,out})=>({
         id,query:call.query,matches:out.results,
         ...(Object.keys(call.filters).length?{scope:{terms:call.terms,...call.filters}}:{}),
         ...(call.listing?{discover:'listing'}:{}),
       }));
-      const listeners=new Set(outstanding.map(row=>row.call.announce));
+      const listeners=new Set(activeCalls.map(call=>call.announce));
       const announce=event=>{for(const listener of listeners)listener(event);};
       // One master turn, one prepared draft, one all-or-nothing publication.
       const turn=await runSteward(world,meta,identity,sid,{tool:'search',searches},signal,announce);
       const absent=new Set(turn.result.status==='done'?turn.result.absent??[]:[]);
-      const outcomes=new Map();
-      await Promise.all([...distinct].map(async ([key,{id,call,out}])=>{
-        const result=turn.search?.get(id)??out;
-        const attempt={at:new Date().toISOString(),absence:absent.has(id)?'confirmed':null};
-        await writeJson(call.lookupFile(turn.revision),attempt);
-        if(call.listing&&result.results.length)await writeJson(call.lookupFile('listing'),attempt);
-        outcomes.set(key,response(result,turn.revision,attempt,call.scoped));
-      }));
-      for(const {call,key} of outstanding)call.resolve(outcomes.get(key));
+      for(const {id,call,calls,out} of ready){
+        const result=response(turn.search?.get(id)??out,turn.revision,call.scoped,turn.result.status==='done',absent.has(id));
+        for(const waiting of calls)waiting.resolve(result);
+      }
     }finally{for(const source of signals)source.removeEventListener('abort',active);}
   }
 }

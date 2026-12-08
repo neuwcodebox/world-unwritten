@@ -49,7 +49,7 @@ test('identity is authoritative, credentials can be revoked, and operations surv
   assert.equal((await reopened.events(sid,'visitor')).length,2);
   assert.equal((await reopened.invoke('visitor',sid,'open',{id:'witness'})).version,(await w.invoke('visitor',sid,'open',{id:'witness'})).version);
 });
-test('master generates on a miss once; rejects protected-file and ACL mutations before publish',async t=>{
+test('master reviews a repeated search; rejects protected-file and ACL mutations before publish',async t=>{
   let runs=0;
   const runner={async master({cwd}){
     runs++;const {request}=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
@@ -60,7 +60,7 @@ test('master generates on a miss once; rejects protected-file and ACL mutations 
   const {w,sid}=await harness(t,runner);
   const a=await w.invoke('visitor',sid,'search',{query:'Tide Almanac'});
   const b=await w.invoke('visitor',sid,'search',{query:'Tide Almanac'});
-  assert.equal(a.results[0].id,'tide');assert.deepEqual(a,b);assert.equal(runs,1);
+  assert.equal(a.results[0].id,'tide');assert.deepEqual(a,b);assert.equal(runs,2);
   await assert.rejects(w.invoke('visitor',sid,'interact',{action:'I update the archive.'}),{code:'MASTER_CONTRACT'});
   assert.equal((await w.meta()).head,a.revision);assert.equal((await w.invoke('visitor',sid,'open',{id:'tide'})).title,'Tide Almanac');
 });
@@ -152,7 +152,7 @@ test('relaunch on a different port restores the selected world, non-default iden
   }finally{if(first.server.listening)await first.close();await second?.close();}
 });
 
-test('semantic candidates trigger one steward review when text has no hits',async t=>{
+test('semantic candidates are reviewed independently on each new search',async t=>{
   for(const publish of [true,false])await t.test(publish?'publish a related record':'leave existing records unchanged',async t=>{
     let runs=0;
     const query='Glass inspection register';
@@ -168,7 +168,7 @@ test('semantic candidates trigger one steward review when text has no hits',asyn
     assert.ok(!candidates.results.some(d=>d.id==='internal-note'));
     const first=await w.invoke('visitor',sid,'search',{query});
     assert.equal(runs,1);
-    assert.deepEqual(await w.invoke('visitor',sid,'search',{query}),first);assert.equal(runs,1);
+    assert.deepEqual(await w.invoke('visitor',sid,'search',{query}),first);assert.equal(runs,2);
     if(publish){
       assert.ok(first.results.some(d=>d.id==='glass-inspection'));
       assert.notEqual(first.revision,before.head);
