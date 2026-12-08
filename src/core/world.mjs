@@ -275,11 +275,11 @@ export class World {
     };
     return perform();
   }
-  async citePages(identityId,value){
+  async citePages(identityId,value,options){
     const identity=await this.access.identity(identityId);
     const links=pageLinks(await this.load((await this.meta()).head),identity);
     await this.assertSameAccess(identity);
-    return links(value);
+    return links(value,options);
   }
 
 }

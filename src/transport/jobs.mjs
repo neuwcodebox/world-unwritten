@@ -109,6 +109,7 @@ export function createJobManager({runner,onError}){
 
     const draft=await runner.player({
       key:`player:${meta.id}:${sid}`,cwd,...meta.agents.player,signal:controller.signal,announce,onTool,onTurn:turn=>{job.turn=turn;},
+      onAnswer:delta=>{if(!controller.signal.aborted)job.answer=delta?(job.answer??'')+delta:'';},
       prompt:`User identity: ${JSON.stringify(player.label)}. The user says:\n${input}`,
     });
     check(draft,'RUNNER_CONTRACT','The assistant returned no reply.',502);
@@ -145,7 +146,7 @@ export function createJobManager({runner,onError}){
         job.result=job.phase==='cancelled'?{error:'CANCELLED',message:'Stopped by user.'}:publicError(e);
         if(!(e instanceof Fault)&&job.phase!=='cancelled')onError(e);
       }finally{
-        job.pending=null;job.decide=null;job.finished=Date.now();
+        job.pending=null;job.decide=null;job.answer='';job.finished=Date.now();
         await receipts.finish(job).catch(onError);
       }
     })();
@@ -160,9 +161,16 @@ export function createJobManager({runner,onError}){
   return {
     start,
     status(jobId){return jobStatus(get(jobId));},
-    async find(world,sid,jobId){
+    async find(world,sid,jobId,identity){
       const active=matchingJob(world,sid,jobId);
-      return active?jobStatus(active):receiptStatus(await jobReceipts(world,sid).read(jobId));
+      if(!active)return receiptStatus(await jobReceipts(world,sid).read(jobId));
+      // A citation may arrive across several deltas. Keep its unfinished markup
+      // out of the preview until it can be resolved against the reader's access.
+      const draft=!active.finished&&!active.controller.signal.aborted
+        ?active.answer?.replace(/\[[^\]\n]*(?:\]\([^\)\n]*)?$/u,''):null;
+      const answer=draft?.includes('[')?await world.citePages(identity,draft,{plain:true}):draft;
+      const snapshot=jobStatus(active);
+      return answer&&!snapshot.finished&&!active.controller.signal.aborted?{...snapshot,answer}:snapshot;
     },
     cancel(jobId){
       const job=get(jobId);

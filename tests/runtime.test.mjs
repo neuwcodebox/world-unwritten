@@ -372,6 +372,35 @@ test('live job reports observed stages, and a stopped engine is not a slow or us
   assert.equal(final.phase,'stopped');assert.equal(final.result.error,'RUNNER_EXIT');
 });
 
+test('active chat lookups show the draft before completion without publishing history or private citations',{timeout:5000},async t=>{
+  let start,advance,second,release;
+  const first=new Promise(r=>start=r),more=new Promise(r=>advance=r),next=new Promise(r=>second=r),done=new Promise(r=>release=r);
+  const runner={async player({onAnswer}){
+    onAnswer('First [public](world://records/witness). [restricted](world://records/inte');start();
+    await more;
+    onAnswer('rnal-note). Second.');second();
+    await done;
+    return 'Finished.';
+  }};
+  const {lib,w,sid}=await harness(t,runner);
+  const {id}=await w.meta();
+  const app=await launchHttp({library:lib,runner});t.after(()=>app.close());
+  const route='/api/worlds/'+id;
+  const api=async(p,body)=>fetch(app.origin+p,{method:body?'POST':'GET',headers:{'x-world-owner':app.owner,'content-type':'application/json'},body:body?JSON.stringify(body):undefined}).then(r=>r.json());
+  const {job}=await api(route+'/invoke',{sid,identity:'visitor',tool:'chat',input:'What happened?'});
+  const lookup=()=>api(route+'/job?sid='+sid+'&identity=visitor&id='+job);
+  try{
+    await first;
+    const partial=await lookup();assert.equal(partial.finished,false);assert.equal(partial.result,null);
+    assert.match(partial.answer,/^First .+\. $/);assert.doesNotMatch(partial.answer,/world:\/\//);
+    assert.deepEqual((await api(route+'/history',{sid,identity:'visitor'})).chat,[]);
+    advance();await next;
+    const longer=await lookup();
+    assert.equal(longer.answer,partial.answer+'…. Second.');assert.equal(longer.finished,false);
+  }finally{advance();release();}
+  for(;;){const v=await lookup();if(v.finished){assert.equal(v.answer,undefined);assert.equal(v.result.text,'Finished.');break;}}
+});
+
 test('a new view recovers pending approval and consistent outcome without replaying the action',async t=>{
   let executions=0;
   const chat=[];

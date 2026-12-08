@@ -92,6 +92,7 @@ textarea{resize:vertical}
 .work-steps li{padding:.22rem 0;overflow-wrap:anywhere}
 .pending-turn .approval{margin:.65rem 0 0}
 .reply-content{min-inline-size:0;line-height:1.72}
+.live-answer:not([hidden]){margin-block-start:.32rem}
 .prose{overflow-wrap:anywhere}
 .prose>*+*{margin-block-start:.68em}
 .prose h3{font-size:1.02rem}

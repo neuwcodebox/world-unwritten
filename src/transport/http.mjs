@@ -91,7 +91,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
           const params=new URL(req.url,origin).searchParams;
           const sid=params.get('sid'),identity=params.get('identity'),jobId=params.get('id');
           await world.access.identity(identity);await world.session(sid,identity);
-          return json(res,200,await jobs.find(world,sid,jobId));
+          return json(res,200,await jobs.find(world,sid,jobId,identity));
         }
         if(verb==='invoke'&&method==='POST'){
           check(['search','open','interact','chat'].includes(data.tool),'NO_TOOL','Unknown action.');

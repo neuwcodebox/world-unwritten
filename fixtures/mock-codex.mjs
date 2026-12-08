@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 const send=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o}));
 const observe=process.argv.includes('features.shell_tool=false');
-let turnName, dynamicToolPending, threadId, playerTools=false, cwd;
+let turnName, dynamicToolPending, threadId, playerTools=false, cwd, streamFixture;
 createInterface({input:process.stdin}).on('line',s=>{
   const {id,method,params:p,result}=JSON.parse(s);
   const reply=result=>send({id,result});
@@ -43,6 +43,7 @@ createInterface({input:process.stdin}).on('line',s=>{
     const probe=p.input[0].text.match(/^assert settings (\S+) (\S+)$/);
     if(probe){assert.equal(p.model,probe[1]);assert.equal(p.effort,probe[2]);}
     reply({turn:{id:'turn'}});
+    streamFixture=p.input[0].text==='Show the answer as it arrives';
     if(p.input[0].text==='retry then stop'){
       send({method:'error',params:{threadId,turnId:'turn',willRetry:true,error:{message:'Network retry'}}});
       setTimeout(()=>send({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'interrupted'}}}),70);
@@ -84,6 +85,23 @@ createInterface({input:process.stdin}).on('line',s=>{
   }
 });
 function finish(){
+  if(streamFixture){
+    const note=(method,params)=>send({method,params:{threadId,turnId:'turn',...params}});
+    note('item/agentMessage/delta',{itemId:'unclassified',delta:'Not public'});
+    note('item/started',{item:{id:'comment',type:'agentMessage',phase:'commentary',text:''}});
+    note('item/agentMessage/delta',{itemId:'comment',delta:'Not the answer'});
+    note('item/started',{item:{id:'answer',type:'agentMessage',phase:'final_answer',text:''}});
+    note('item/agentMessage/delta',{itemId:'answer',delta:'Superseded'});
+    note('error',{willRetry:true});
+    note('item/agentMessage/delta',{itemId:'answer',delta:'Late from old answer'});
+    note('item/started',{item:{id:'retry',type:'agentMessage',phase:'final_answer',text:''}});
+    note('item/agentMessage/delta',{itemId:'retry',delta:'First'});
+    note('item/agentMessage/delta',{itemId:'comment',delta:'Still not the answer'});
+    note('item/agentMessage/delta',{itemId:'retry',delta:' and second'});
+    note('item/completed',{item:{id:'retry',type:'agentMessage',phase:'final_answer',text:'First and second'}});
+    note('turn/completed',{turn:{id:'turn',status:'completed'}});
+    return;
+  }
   send({method:'item/completed',params:{threadId,item:{type:'agentMessage',phase:'final_answer',text:turnName}}});
   send({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'completed'}}});
 }

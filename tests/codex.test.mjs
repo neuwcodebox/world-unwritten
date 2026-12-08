@@ -21,6 +21,17 @@ test('Codex connector checks sign-in, registers private world tools and resumes 
   assert.equal(await fs.readFile(path.join(root,'result.txt'),'utf8'),'written');
 });
 
+test('only explicitly final assistant text is streamed, in original delta order',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-answer-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const r=new CodexRunner(root,{binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))]});
+  t.after(()=>r.close());
+  const deltas=[];
+  const reply=await r.player({cwd:root,key:'answer',prompt:'Show the answer as it arrives',onAnswer:delta=>deltas.push(delta),onTool:async()=>({hits:1})});
+  assert.deepEqual(deltas,['','Superseded','','','First',' and second']);
+  assert.equal(reply,'First and second');
+});
+
 test('a waiting turn stays live and explicitly cancelling it cancels outstanding tool work',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-abort-'));
   t.after(()=>fs.rm(root,{force:true,recursive:true}));

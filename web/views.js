@@ -104,16 +104,16 @@ export function mountViews({button,invoke,prime}){
     if(dialog.open&&currentPage)readerHistory.push(currentPage);
     currentPage=doc;renderReader(doc);
   }
-  function inline(node,value){
+  function inline(node,value,links){
     for(const part of String(value).split(/(\[[^\]\n]{1,180}\]\((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71}\)|\*\*[^*\n]+\*\*|`[^`\n]+`)/g)){
       const link=part.match(/^\[([^\]]+)\]\(((?:world:\/\/records\/)?[a-z0-9][a-z0-9_-]{0,71})\)$/);
-      if(link)node.append(button(link[1],()=>openPage(link[2]),'record-link'));
+      if(link)node.append(links?button(link[1],()=>openPage(link[2]),'record-link'):document.createTextNode(link[1]));
       else if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)node.append(text('strong',part.slice(2,-2)));
       else if(part.startsWith('`')&&part.endsWith('`')&&part.length>2)node.append(text('code',part.slice(1,-1)));
       else node.append(document.createTextNode(part));
     }
   }
-  function renderTable({headers,alignment,rows}){
+  function renderTable({headers,alignment,rows},links){
     const wrap=text('div','','prose-table');
     wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label',t('Table'));
     const table=document.createElement('table');
@@ -122,14 +122,14 @@ export function mountViews({button,invoke,prime}){
       values.forEach((value,i)=>{
         const cell=document.createElement(header?'th':'td');
         if(header)cell.scope='col';
-        cell.className='align-'+alignment[i];inline(cell,value);tr.append(cell);
+        cell.className='align-'+alignment[i];inline(cell,value,links);tr.append(cell);
       });
     };
     row(table.createTHead(),headers,true);
     if(rows.length){const body=table.createTBody();for(const values of rows)row(body,values);}
     wrap.append(table);return wrap;
   }
-  function prose(value){
+  function prose(value,{links=true}={}){
     const body=text('div','','prose'), lines=String(value).replace(/\r\n?/g,'\n').split('\n');
     let list,paragraph;
     for(let i=0;i<lines.length;i++){
@@ -144,19 +144,19 @@ export function mountViews({button,invoke,prime}){
         list=paragraph=null;continue;
       }
       const table=tableAt(lines,i);
-      if(table){body.append(renderTable(table));i=table.next-1;list=paragraph=null;continue;}
+      if(table){body.append(renderTable(table,links));i=table.next-1;list=paragraph=null;continue;}
       const head=line.match(/^#{1,6}\s+(.*)/);
       const item=line.match(/^([-*]|\d+\.)\s+(.*)/);
       if(item){
         const tag=/^\d/.test(item[1])?'OL':'UL';
         if(list?.tagName!==tag){list=document.createElement(tag.toLowerCase());body.append(list);}
-        const li=text('li','');inline(li,item[2]);list.append(li);paragraph=null;continue;
+        const li=text('li','');inline(li,item[2],links);list.append(li);paragraph=null;continue;
       }
       list=null;
-      if(head){const h=text('h3','');inline(h,head[1]);body.append(h);paragraph=null;continue;}
+      if(head){const h=text('h3','');inline(h,head[1],links);body.append(h);paragraph=null;continue;}
       if(!paragraph){paragraph=text('p','');body.append(paragraph);}
       else paragraph.append(document.createElement('br'));
-      inline(paragraph,line);
+      inline(paragraph,line,links);
     }
     return body;
   }
@@ -227,7 +227,7 @@ export function mountViews({button,invoke,prime}){
   }
   function progress(view,{requestVisible=false}={}){
     if(!view){feed.querySelector('.pending-turn')?.remove();return null;}
-    const {id,tool,request,phase,step,role,activity=[]}=view;
+    const {id,tool,request,phase,step,role,activity=[],answer}=view;
     const tail=activity.at(-1);
     const subject=tail?.step===step&&tail?.role===role&&tail?.phase===phase?tail?.subject:null;
     const label=progressLine({phase,step,role,subject,tool});
@@ -240,7 +240,8 @@ export function mountViews({button,invoke,prime}){
       const line=text('div','','progress-line');line.setAttribute('role','status');
       const details=text('details','','work-steps');details.hidden=true;
       const summary=text('summary',''),list=text('ol','');
-      details.append(summary,list);content.append(line,details);
+      const draft=text('div','','live-answer');draft.hidden=true;draft.setAttribute('aria-live','off');
+      details.append(summary,list);content.append(line,details,draft);
       group.append(requestNode,content);
       if(tool==='search')feed.prepend(group);else feed.append(group);
     }
@@ -250,6 +251,13 @@ export function mountViews({button,invoke,prime}){
     if(showRequest&&requestNode.textContent!==request)requestNode.textContent=request;
     const line=group.querySelector('.progress-line');
     if(line.textContent!==label)line.textContent=label;
+    const draft=group.querySelector('.live-answer');
+    draft.hidden=!answer;
+    line.hidden=Boolean(answer&&phase==='writing');
+    if(draft.dataset.answer!==(answer??'')){
+      draft.dataset.answer=answer??'';
+      draft.replaceChildren(...(answer?[prose(answer,{links:false})]:[]));
+    }
     const details=group.querySelector('.work-steps');
     details.hidden=!activity.length;
     const summary=details.querySelector('summary');

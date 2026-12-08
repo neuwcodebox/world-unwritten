@@ -211,7 +211,7 @@ async function followJob(scope,job){
         return;
       }
       showJob(current);el('stop').disabled=current.phase==='cancelling';
-      await waitingDelay(450);
+      await waitingDelay(current.phase==='writing'?160:450);
     }
   }catch(e){
     if(state.job!==job){message(e.message);return;}
