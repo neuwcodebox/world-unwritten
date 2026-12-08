@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tableAt} from '../web/markdown-table.js';
+import {tableAt} from '../web/views.js';
 
 test('pipe tables support alignment, cell escapes, missing cells and blank-line termination',()=>{
   const raw=String.raw`| 관측 | 높이 | 출처 |
