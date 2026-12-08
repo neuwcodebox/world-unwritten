@@ -11,7 +11,7 @@
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <symbol id="i-brand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5 15c4-7 10-9 14-6M8 20c0-6 4-13 9-15M3.3 10H20"/></symbol>
-<symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
 <symbol id="i-action" viewBox="0 0 24 24"><path d="M13 2 5 13h6l-1 9 9-12h-6z"/></symbol>
@@ -28,12 +28,12 @@
 <a class="skip-link" href="#app">Skip to workspace</a>
 <header class="top">
   <div class="top-start">
-    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>World Unwritten</span></div>
-    <button id="switch-world" class="icon-button" type="button" aria-label="All worlds" title="All worlds" hidden><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg></button>
+    <div id="brand" class="brand"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg><span>World Unwritten</span></div>
+    <h1 id="world-heading" aria-labelledby="world-title" hidden><a id="switch-world" href="?view=worlds" aria-label="All worlds" title="All worlds"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span id="world-title"></span></a></h1>
   </div>
   <div class="top-right">
     <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-lang"/></svg><select id="language" aria-label="Language"><option value="en" lang="en">EN</option><option value="ko" lang="ko">한국어</option></select></label>
-    <button id="open-log" class="icon-button" type="button" aria-label="Activity log" title="Activity log" hidden><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg></button>
+    <button id="open-session" class="quiet" type="button" aria-haspopup="dialog" hidden>Session</button>
     <button id="settings" class="icon-button" type="button" aria-label="World settings" title="World settings" hidden><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </div>
 </header>
@@ -50,12 +50,6 @@
 </section>
 <section id="workspace" hidden class="workspace" aria-label="World workspace">
   <aside class="rail">
-    <div class="rail-heading"><h1 id="world-title" tabindex="-1"></h1><button id="toggle-context" type="button" class="icon-button" aria-label="Explorer and session" aria-controls="world-context" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button></div>
-    <div id="world-context" class="world-context">
-      <label><span>Explore as</span><select id="identity"></select></label>
-      <label><span>Session</span><select id="session"></select></label>
-      <button id="new-session" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New session</span></button>
-    </div>
     <nav class="tabs" aria-label="Workspace views">
       <button data-mode="chat" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span></button>
       <button data-mode="search" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Records</span></button>
@@ -63,7 +57,7 @@
     </nav>
   </aside>
   <section class="center" aria-label="Exploration">
-    <div class="view-head"><h2 id="view-title"></h2></div>
+    <h2 id="view-title" class="sr"></h2>
     <div id="feed" class="feed" role="log" aria-live="polite" aria-label="Session entries" tabindex="0"></div>
     <div class="input-zone" id="input-zone">
       <section id="approval" hidden class="approval" aria-labelledby="approval-title" aria-live="polite"><h2 id="approval-title">Approve action?</h2><p id="approval-text"></p><div class="row"><button id="decline" class="quiet" type="button">Decline</button><button id="approve" type="button">Approve</button></div></section>
@@ -90,6 +84,18 @@
 <dialog id="record-dialog" aria-labelledby="record-title" class="reading">
   <div class="dialog-heading"><h2 id="record-title">Record</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div id="record-content" class="dialog-content"></div>
+</dialog>
+<dialog id="session-dialog" aria-labelledby="session-title">
+  <div class="dialog-heading"><h2 id="session-title">Session</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="dialog-content form-stack">
+    <label><span>Explore as</span><select id="identity"></select></label>
+    <label><span>Current session</span><select id="session"></select></label>
+    <p id="session-busy" class="helper" role="status" hidden>Session changes are paused while a request is running.</p>
+    <div class="session-actions">
+      <button id="open-log" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Activity log</span></button>
+      <button id="new-session" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New session</span></button>
+    </div>
+  </div>
 </dialog>
 <dialog id="log-dialog" aria-labelledby="log-title">
   <div class="dialog-heading"><h2 id="log-title">Activity log</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>

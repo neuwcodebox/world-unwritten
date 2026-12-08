@@ -3,6 +3,7 @@ import { mountSettings, settingsMessage } from './settings.js';
 import {t,lang,setLocale,localize,localDate,localError} from './i18n.js';
 import {mountViews,icon} from './views.js';
 const fragment=location.hash.slice(1);
+const worldListView=new URLSearchParams(location.search).get('view')==='worlds';
 const launchKey=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{44}$/i.test(fragment)?fragment:null;
 const state={owner:launchKey??sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],history:{chat:[],events:[],before:null},jobView:null,job:null,identityNames:[]};
 if(launchKey){sessionStorage.setItem('wu-owner',launchKey);history.replaceState(null,'',location.pathname+location.search);}
@@ -104,9 +105,11 @@ async function selectWorld(worldId,saved){
   clear(el('identity'));for(const i of identities)el('identity').append(option(i.id,i.label));
   el('identity').value=state.identity;
   await mountSession(async()=>{
-    el('welcome').hidden=true;el('workspace').hidden=false;for(const id of ['settings','switch-world','open-log'])el(id).hidden=false;
+    el('welcome').hidden=true;el('workspace').hidden=false;el('brand').hidden=true;
+    for(const id of ['world-heading','settings','open-session'])el(id).hidden=false;
+    if(worldListView)history.replaceState(null,'',location.pathname);
     await loadSessions(saved?.sid);
-  });el('world-title').focus({preventScroll:true});
+  });el('switch-world').focus({preventScroll:true});
 }
 function showWorld(world){
   el('world-title').textContent=world.title;
@@ -169,7 +172,8 @@ function jobLink(scope,job){
   return '/api/worlds/'+scope.world+'/job?'+query;
 }
 function controls(busy){
-  for(const id of ['identity','session','new-session','switch-world'])el(id).disabled=busy||loadingSession;
+  for(const id of ['identity','session','new-session'])el(id).disabled=busy||loadingSession;
+  el('session-busy').hidden=!busy;
   el('send').disabled=busy||loadingSession||!state.sid;
   el('input').disabled=loadingSession||!state.sid;
   for(const b of tabButtons)b.disabled=loadingSession||!state.sid;
@@ -261,18 +265,18 @@ async function invoke(tool,input){
 }
 el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
 el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
-el('new-session').onclick=pipe(()=>mountSession(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid)));
-el('switch-world').onclick=pipe(async()=>{el('workspace').hidden=true;el('welcome').hidden=false;for(const id of ['settings','switch-world','open-log'])el(id).hidden=true;state.world=null;document.title='World Unwritten';await worlds();(el('world-list').querySelector('button')??el('open-create')).focus();});
+el('open-session').onclick=()=>el('session-dialog').showModal();
+el('new-session').onclick=pipe(async()=>{
+  el('session-dialog').close();
+  await mountSession(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid));
+  el('input').focus();
+});
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
 el('open-create').onclick=()=>{el('create-error').textContent='';el('create-dialog').showModal();};
 el('open-log').onclick=pipe(async()=>{
   views.log(state.history.events);el('log-dialog').showModal();
-  if(state.job){const scope=scopeNow();const h=await api(endpoint('/history'),{sid:scope.sid,identity:scope.identity});if(sameScope(scope)&&el('log-dialog').open)views.log(h.events);}
+  if(state.job&&state.sid){const scope=scopeNow();const h=await api(endpoint('/history'),{sid:scope.sid,identity:scope.identity});if(sameScope(scope)&&el('log-dialog').open)views.log(h.events);}
 });
-el('toggle-context').onclick=()=>{
-  const b=el('toggle-context'),show=b.getAttribute('aria-expanded')==='false';
-  b.setAttribute('aria-expanded',String(show));el('world-context').classList.toggle('expanded',show);
-};
 el('identity').onchange=pipe(e=>mountSession(async()=>{state.identity=e.target.value;await loadSessions();}));
 el('session').onchange=pipe(e=>mountSession(async()=>{state.sid=e.target.value;await remember();await readHistory();await restoreJob();}));
 const tabButtons=[...document.querySelectorAll('[data-mode]')];
@@ -325,5 +329,7 @@ const settings=mountSettings({
 });
 await pipe(async()=>{
   remembered=(await api('/api/selection'))??oldSelection();
-  await worlds();if(state.worlds.some(w=>w.id===remembered.world))await selectWorld(remembered.world,remembered);
+  await worlds();
+  if(!worldListView&&state.worlds.some(w=>w.id===remembered.world))await selectWorld(remembered.world,remembered);
+  else if(worldListView)(el('world-list').querySelector('button')??el('open-create')).focus();
 })();

@@ -1,7 +1,8 @@
 const ko={
   'Skip to workspace':'작업 화면으로 건너뛰기','All worlds':'세계 목록','Language':'언어','Activity log':'활동 기록',
   'Table':'표','World settings':'세계 설정','Worlds':'세계','New world':'새 세계','The Beacon Ledger':'등대의 기록','Try an example world':'예제 세계 열기',
-  'World workspace':'세계 작업 공간','Identity and session':'신원과 세션','Identity':'신원','Session':'세션','New session':'새 세션',
+  'World workspace':'세계 작업 공간','Identity':'신원','Session':'세션','New session':'새 세션',
+  'Current session':'현재 세션','Session changes are paused while a request is running.':'요청을 처리하는 동안에는 세션을 바꿀 수 없어요.',
   'Workspace views':'화면 선택','Chat':'대화','Records':'기록','Actions':'행동','Exploration':'탐색','Session entries':'세션 내용',
   'Approve action?':'이대로 진행할까요?','Decline':'거절','Approve':'승인','Check status':'상태 확인','Message':'메시지','Stop':'중지',
   'Back to previous page':'이전 페이지','Loading page…':'페이지 여는 중…','This page is unavailable.':'이 페이지를 볼 수 없어요.',
@@ -11,7 +12,7 @@ const ko={
   'Create world':'세계 만들기','Record':'기록','Settings':'설정','Close settings':'설정 닫기','Settings sections':'설정 항목',
   'World':'세계','AI models':'AI 모델','Access':'접근 권한','Connections':'연결',
   
-  'Explorer and session':'탐색 신원과 세션','Explore as':'탐색 신원','Explorers':'탐색 신원','Explorer':'탐색 신원','External AI':'외부 AI',
+  'Explore as':'탐색 신원','Explorers':'탐색 신원','Explorer':'탐색 신원','External AI':'외부 AI',
   'Codex login':'Codex 로그인','Signed in':'로그인됨','Check again':'다시 확인','Save models':'모델 저장',
   'Sign in to Codex with ChatGPT.':'ChatGPT 계정으로 Codex에 로그인해 주세요.','Could not check Codex login.':'로그인 상태를 확인하지 못했어요.',
   'Record access roles':'열람 역할','Save roles':'역할 저장','Connection details':'연결 정보',
