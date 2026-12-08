@@ -204,7 +204,7 @@ export class World {
           check(!args?.revision||args.revision===meta.head,'STALE_SEARCH','Records changed. Start the search again to see the new results.',409);
           const mode=this.lib.lexicalOnly?'text-only':'hybrid';
           check(!offset||!args.mode||args.mode===mode,'STALE_SEARCH','Search mode changed. Start the search again.',409);
-          announce({phase:'working',step:'search'});
+          announce({phase:'working',step:'search',subject:typeof args?.query==='string'?args.query:null});
           let out=await this.search(docs,identity,args?.query,{offset,signal});
           const key=digest(JSON.stringify([meta.head,identity.id,[...identity.roles].sort(),norm(args.query)]));
           const tried=this.file(`search-attempts/${key}.json`);
@@ -219,16 +219,17 @@ export class World {
           result={...out,revision};
         }
         if(tool==='open'){
-          announce({phase:'working',step:'open'});
           check(id(args?.id),'NOT_FOUND','Document not found.',404);
           let doc=docs.find(d=>d.id===args.id&&canRead(d,identity));
           check(doc,'NOT_FOUND','Document not found.',404);
+          announce({phase:'working',step:'open',subject:doc.title});
           if(doc.status==='stub'){
             if(!write&&this.lib.runner)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
             check(this.lib.runner,'RUNNER_UNAVAILABLE','The document is not available yet.',503);
             const turn=await runSteward(this,meta,identity,sid,{tool,id:doc.id},signal,announce);
             revision=turn.revision;doc=(await this.load(revision)).find(d=>d.id===args.id&&canRead(d,identity)&&d.status==='published');
             check(doc,'NOT_FOUND','Document not found.',404);
+            announce({phase:'working',step:'open',subject:doc.title});
           }
           result=describe(doc,true);
         }

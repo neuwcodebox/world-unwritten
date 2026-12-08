@@ -4,7 +4,7 @@ import {t,lang,setLocale,localize,localDate,localError} from './i18n.js';
 import {mountViews,icon} from './views.js';
 const fragment=location.hash.slice(1);
 const launchKey=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{44}$/i.test(fragment)?fragment:null;
-const state={owner:launchKey??sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],history:{chat:[],events:[],before:null},pending:null,jobView:null,job:null,identityNames:[]};
+const state={owner:launchKey??sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],history:{chat:[],events:[],before:null},jobView:null,job:null,identityNames:[]};
 if(launchKey){sessionStorage.setItem('wu-owner',launchKey);history.replaceState(null,'',location.pathname+location.search);}
 let remembered={}, saveSelection=Promise.resolve();
 function remember(){
@@ -32,9 +32,12 @@ let paging=false;
 function renderHistory({scroll='preserve',keepExpanded=true}={}){
   const position=feed.scrollTop;
   const expanded=keepExpanded?[...feed.querySelectorAll('.sources')].map(node=>node.open):[];
-  views.render(state.history,state.mode);
+  const workExpanded=feed.querySelector('.work-steps')?.open;
+  parkApproval();views.render(state.history,state.mode);
   feed.querySelectorAll('.sources').forEach((node,i)=>{node.open=Boolean(expanded[i]);});
-  if(state.pending?.tool===state.mode)views.pending(state.pending.tool,state.pending.input);
+  renderJob();
+  const workSteps=feed.querySelector('.work-steps');
+  if(workSteps&&workExpanded)workSteps.open=true;
   const before=state.history.before;
   if(before?.events!=null||before?.chat!=null){
     feed.prepend(button(t('Earlier entries'),async()=>{
@@ -81,7 +84,7 @@ let loadingSession=false;
 async function mountSession(work){
   if(loadingSession)return;
   loadingSession=true;state.sid=null;controls(false);
-  el('job-status').textContent=t('Loading session…');state.jobView=null;state.pending=null;
+  el('job-status').textContent=t('Loading session…');state.jobView=null;parkApproval();
   el('feed').setAttribute('aria-busy','true');clear(feed);state.history={chat:[],events:[],before:null};
   try{await work();}
   catch(error){if(!state.job)state.sid=null;throw error;}
@@ -133,12 +136,30 @@ async function makeWorld(data){
   finally{creating=false;el('sample').disabled=false;submit.disabled=false;}
 }
 const waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
-const labels={starting:'Starting…',thinking:'Thinking…',working:'Working…',approval:'Decision needed',retrying:'Reconnecting…',cancelling:'Stopping…',cancelled:'Stopped',complete:'',stopped:'Codex stopped',error:'',unavailable:'The previous request has no confirmed result.'};
-const steps={search:'Searching…',open:'Opening record…',prepare:'Preparing…',publish:'Saving to the world…'};
+function parkApproval(){
+  const approval=el('approval'), zone=el('input-zone');
+  if(approval.parentElement!==zone)zone.prepend(approval);
+}
+function renderJob(){
+  const view=state.jobView, approval=el('approval');
+  const visible=view&&!view.finished&&view.phase!=='unavailable'&&view.phase!=='complete'&&(view.tool===state.mode||view.tool==='open');
+  const nearEnd=feed.scrollHeight-feed.clientHeight-feed.scrollTop<100;
+  for(const tab of tabButtons)tab.classList.toggle('has-work',Boolean(view&&!view.finished&&view.phase!=='unavailable'&&view.tool===tab.dataset.mode&&!visible));
+  if(!visible)parkApproval();
+  const anchor=views.progress(visible?view:null,{
+    requestVisible:visible&&state.history.chat.some(row=>row.turn===view.id&&row.role==='user'),
+  });
+  if(view?.pending&&!view.finished){
+    if(anchor&&approval.parentElement!==anchor)anchor.append(approval);
+    if(el('approval-text').textContent!==view.pending)el('approval-text').textContent=view.pending;
+    approval.hidden=false;
+  }else{approval.hidden=true;parkApproval();}
+  if(visible&&nearEnd&&state.mode!=='search')feed.scrollTop=feed.scrollHeight;
+}
 function showJob(v){
   state.jobView=v;
-  const label=v.finished?labels[v.phase]:steps[v.step]??labels[v.phase];
-  el('job-status').textContent=t(label??'');
+  el('job-status').textContent=v.phase==='unavailable'?t('The previous request has no confirmed result.'):'';
+  renderJob();
 }
 function scopeNow(){return {world:state.world,sid:state.sid,identity:state.identity};}
 function scopeKey(scope){return 'wu-request:'+scope.world+':'+scope.sid+':'+scope.identity;}
@@ -156,7 +177,7 @@ function controls(busy){
   if(!busy){el('approval').hidden=true;el('check-job').hidden=true;}
 }
 function forgetJob(scope){
-  sessionStorage.removeItem(scopeKey(scope));state.job=null;controls(false);
+  sessionStorage.removeItem(scopeKey(scope));state.job=null;state.jobView=null;controls(false);renderJob();
 }
 let polling=false;
 async function followJob(scope,job){
@@ -167,28 +188,28 @@ async function followJob(scope,job){
       const current=await api(jobLink(scope,job));
       if(!sameScope(scope)||state.job!==job)return;
       if(!current){
-        forgetJob(scope);state.pending=null;renderHistory();message(t('No submitted request was found.'));
+        forgetJob(scope);renderHistory();message(t('No submitted request was found.'));
         return;
       }
-      showJob(current);el('approval').hidden=!current.pending;
-      el('stop').disabled=current.phase==='cancelling';
-      if(current.pending)el('approval-text').textContent=current.pending;
       if(current.finished||current.phase==='unavailable'){
-        state.pending=null;forgetJob(scope);
         const nearEnd=feed.scrollHeight-feed.clientHeight-feed.scrollTop<100;
-        await readHistory({retain:true,scroll:state.mode==='search'?'top':nearEnd?'end':'preserve',redraw:current.tool!=='open'});
+        await readHistory({retain:true,redraw:false});
         if(!sameScope(scope))return;
+        forgetJob(scope);
+        if(current.tool!=='open')renderHistory({scroll:state.mode==='search'?'top':nearEnd?'end':'preserve'});
+        if(current.phase==='unavailable')message(t('The previous request has no confirmed result.'));
         if(sameScope(scope)){const world=await api(endpoint());if(sameScope(scope))showWorld(world);}
         if(current.result?.error)errorEntry(current.result);
         if(current.tool==='open'&&current.result?.id)views.read(current.result);
         return;
       }
+      showJob(current);el('stop').disabled=current.phase==='cancelling';
       await waitingDelay(450);
     }
   }catch(e){
     if(state.job!==job){message(e.message);return;}
-    el('approval').hidden=true;
-    el('job-status').textContent=t('Status unavailable. The request may still be running.');
+    showJob({...state.jobView,phase:'disconnected',pending:null});
+    if(state.jobView.tool!==state.mode&&state.jobView.tool!=='open')el('job-status').textContent=t('Status unavailable. The request may still be running.');
     el('check-job').hidden=false;
   }finally{polling=false;}
 }
@@ -204,6 +225,7 @@ async function restoreJob(){
   showJob(current);
   if(current.finished||current.phase==='unavailable'){
     forgetJob(scope);
+    if(current.phase==='unavailable')message(t('The previous request has no confirmed result.'));
     if(current.result?.error)errorEntry(current.result);
     return;
   }
@@ -215,23 +237,21 @@ async function invoke(tool,input){
   const scope=scopeNow(), requestId=crypto.randomUUID();
   sessionStorage.setItem(scopeKey(scope),requestId);
   state.job=requestId;controls(true);
-  showJob({phase:'starting'});
+  const request=tool==='chat'?input:tool==='search'?input.query:tool==='interact'?input.action:null;
+  showJob({id:requestId,tool,request,phase:'starting'});
+  if(state.mode===tool&&tool!=='search')feed.scrollTop=feed.scrollHeight;
   try{
     const {job}=await api(endpoint('/invoke'),{sid:scope.sid,identity:scope.identity,requestId,tool,input});
     state.job=job;sessionStorage.setItem(scopeKey(scope),job);
   }catch(e){
     if(e.status>=400&&e.status<500){
-      forgetJob(scope);
+      forgetJob(scope);renderHistory();
       if(e.code==='BUSY')await restoreJob();else message(e.message);
       return false;
     }
-    el('job-status').textContent=t('Submission unconfirmed. Check its status before retrying.');
+    showJob({...state.jobView,phase:'unconfirmed'});
     el('check-job').hidden=false;
     return false;
-  }
-  if(tool!=='open'){
-    state.pending={tool,input};
-    if(tool===state.mode){views.pending(tool,input);feed.scrollTop=feed.scrollHeight;}
   }
   void followJob(scope,state.job);
   return true;
@@ -287,7 +307,7 @@ el('stop').onclick=pipe(()=>state.job&&api('/api/jobs/'+state.job+'/cancel',{}))
 for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclick=pipe(async()=>{
   if(!state.job||el('approve').disabled)return;
   el('approve').disabled=el('decline').disabled=true;
-  try{await api('/api/jobs/'+state.job+'/approve',{allowed});el('approval').hidden=true;}
+  try{await api('/api/jobs/'+state.job+'/approve',{allowed});showJob({...state.jobView,pending:null,phase:allowed?'working':'thinking',step:allowed?'action':null});}
   finally{el('approve').disabled=el('decline').disabled=false;}
 });
 const settings=mountSettings({

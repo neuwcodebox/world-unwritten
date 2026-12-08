@@ -40,18 +40,20 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   });
   let definition=null, roleIndex=[];
   const settingButtons=[...document.querySelectorAll('[data-settings]')];
-  let activeSettings='world';
+  let activeSettings='world',credentialView=0;
   function hideCredential(){
-    el('credential-box').hidden=true;el('credential').textContent=t('');
+    credentialView++;
+    el('credential-box').hidden=true;el('credential-url').value='';el('credential-token').value='';
   }
-  async function showSettingsPanel(panel){
+  async function showSettingsPanel(panel,explorer){
     if(activeSettings==='mcp'&&panel!=='mcp')hideCredential();
     activeSettings=panel;settingsMessage();
+    el('settings-dialog').querySelector('.settings-body').scrollTop=0;
     for(const b of settingButtons)b.setAttribute('aria-pressed',String(b.dataset.settings===panel));
     for(const section of document.querySelectorAll('[data-panel]'))section.hidden=section.dataset.panel!==panel;
     if(panel==='world'&&!definition)await refreshDefinition();
     if(panel==='access')await refreshAccess();
-    if(panel==='mcp')await refreshConnections();
+    if(panel==='mcp')await refreshConnections(explorer);
   }
   async function refreshDefinition(){
     const form=el('edit-definition');
@@ -86,7 +88,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   function identityOptions(select,preferred){
     const chosen=selection().identityNames.some(x=>x.id===preferred)?preferred:selection().identity;
     clear(select);
-    for(const who of selection().identityNames)select.append(option(who.id,who.label+' · '+who.id));
+    for(const who of selection().identityNames)select.append(option(who.id,who.label));
     select.value=chosen;
   }
   function roleChoices(container,assigned=[]){
@@ -101,6 +103,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
   function showIdentityRoles(){
     const who=selection().identityNames.find(x=>x.id===el('access-identity').value);
     roleChoices(el('edit-role-options'),who?.roles??[]);
+    el('access-save-hint').hidden=!who;
   }
   async function refreshAccess(preferred=el('access-identity').value){
     const [roles, people]=await Promise.all([api(endpoint('/roles')),api(endpoint('/identities'))]);
@@ -109,6 +112,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     const current=[...el('new-role-options').querySelectorAll(':checked')].map(x=>x.value);
     roleChoices(el('new-role-options'),current);
   }
+  el('connect-explorer').onclick=pipe(()=>showSettingsPanel('mcp',el('access-identity').value));
   el('access-identity').onchange=()=>{showIdentityRoles();settingsMessage();};
   el('edit-roles').onsubmit=pipe(async e=>{
     const f=new FormData(e.currentTarget),identity=f.get('identity');
@@ -116,7 +120,7 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     await refreshAccess(identity);settingsMessage('Access saved.');
   });
   el('new-identity').onsubmit=pipe(async e=>{
-    const form=e.currentTarget,f=new FormData(form),identity=f.get('identity');
+    const form=e.currentTarget,f=new FormData(form),identity=f.get('identity').trim()||'explorer-'+crypto.randomUUID().slice(0,8);
     await api(endpoint('/identities'),{identity,label:f.get('label'),roles:f.getAll('roles')});
     form.reset();await refreshAccess(identity);settingsMessage('Identity created.');
   });
@@ -125,35 +129,36 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     await api(endpoint('/roles'),Object.fromEntries(new FormData(form)));
     form.reset();await refreshAccess();settingsMessage('Role created.');
   });
-  async function refreshConnections(){
+  async function refreshConnections(preferred){
+    el('remote-mcp-note').hidden=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
     const select=el('connection-identity');
-    identityOptions(select,select.value||selection().identity);
+    identityOptions(select,preferred||select.value||selection().identity);
     await refreshCredentials();
   }
   async function refreshCredentials(){
     const selected=el('connection-identity').value,list=el('credential-list'),world=selection().world;
     const stillCurrent=()=>world===selection().world&&selected===el('connection-identity').value&&el('settings-dialog').open&&activeSettings==='mcp';
-    clear(list);list.append(text('p',t('Loading active credentials…'),'helper'));
+    clear(list);list.append(text('p',t('Loading connections…'),'helper'));
     let rows;
     try{rows=await api(endpoint('/credentials?identity='+encodeURIComponent(selected)));}
     catch(error){
       if(!stillCurrent())return;
-      clear(list);list.append(text('p',t('The credential list could not be loaded.'),'helper'));throw error;
+      clear(list);list.append(text('p',t('Could not load connections.'),'helper'));throw error;
     }
     if(!stillCurrent())return;
     clear(list);
-    if(!rows.length){list.append(text('p',t('No active credentials for this identity.'),'helper'));return;}
+    if(!rows.length){list.append(text('p',t('No connections have been issued for this explorer.'),'helper'));return;}
     for(const c of rows){
       const item=text('div','','credential-row'), detail=text('div','');
-      detail.append(text('strong',c.label||t('Unnamed connection')),text('small',[c.createdAt?localDate(c.createdAt,{dateStyle:'medium'}):'',c.id].filter(Boolean).join(' · ')));
-      const revoke=button(t('Revoke'),async()=>{
+      detail.append(text('strong',c.label||t('Unnamed connection')),text('small',c.createdAt?t('Issued {date}',{date:localDate(c.createdAt,{dateStyle:'medium'})}):''));
+      const revoke=button(t('Disconnect'),async()=>{
         revoke.disabled=true;
         try{
           await api(endpoint('/revoke'),{identity:selected,credential:c.id});hideCredential();
-          await refreshCredentials();settingsMessage('Credential revoked.');
+          await refreshCredentials();settingsMessage('App disconnected.');
         }finally{revoke.disabled=false;}
       },'quiet danger');
-      revoke.setAttribute('aria-label',t('Revoke {name}',{name:c.label||c.id}));
+      revoke.setAttribute('aria-label',t('Disconnect {name}',{name:c.label||c.id}));
       item.append(detail,revoke);list.append(item);
     }
   }
@@ -162,18 +167,27 @@ export function mountSettings({api,endpoint,selection,setIdentities,showWorld,pi
     const form=e.currentTarget,identity=el('connection-identity').value;
     const label=String(new FormData(form).get('label')??'').trim();
     const issue=el('issue');issue.disabled=true;el('connection-identity').disabled=true;hideCredential();
+    const currentView=credentialView;
     try{
       const r=await api(endpoint('/credential'),{identity,...(label?{label}:{})});
-      el('credential').textContent=JSON.stringify({url:location.origin+'/mcp/'+selection().world,authorization:'Bearer '+r.token,credential_id:r.credential},null,2);
-      el('credential-box').hidden=false;form.reset();await refreshCredentials();
-      settingsMessage('Credential issued. Copy the token before closing.');
+      if(!el('settings-dialog').open||activeSettings!=='mcp'||currentView!==credentialView)return;
+      el('credential-url').value=r.url;
+      el('credential-token').value=r.token;
+      el('credential-box').hidden=false;form.reset();
+      el('credential-url').focus();
+      await refreshCredentials();
     }finally{issue.disabled=false;el('connection-identity').disabled=false;}
   });
-  el('copy-credential').onclick=pipe(async()=>{
+  async function copyConnection(value,label){
     if(!navigator.clipboard?.writeText)throw new Error(t('Clipboard access is unavailable. Select and copy the details directly.'));
-    await navigator.clipboard.writeText(el('credential').textContent);settingsMessage('Connection details copied.');
-  });
-  el('dismiss-credential').onclick=()=>{hideCredential();settingsMessage('Token hidden.');};
+    await navigator.clipboard.writeText(value);settingsMessage(label);
+  }
+  el('copy-mcp-url').onclick=pipe(()=>copyConnection(el('credential-url').value,'Address copied.'));
+  el('copy-mcp-token').onclick=pipe(()=>copyConnection(el('credential-token').value,'Token copied.'));
+  el('copy-credential').onclick=pipe(()=>copyConnection(JSON.stringify({
+    url:el('credential-url').value,authorization:'Bearer '+el('credential-token').value,
+  },null,2),'Connection details copied.'));
+  el('dismiss-credential').onclick=()=>{hideCredential();el('issue').focus();settingsMessage();};
   for(const b of settingButtons)b.onclick=pipe(()=>showSettingsPanel(b.dataset.settings));
   el('settings').onclick=pipe(async()=>{
     if(!selection().world)return;

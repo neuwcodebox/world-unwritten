@@ -7,12 +7,21 @@ import { Fault, check, digest, id, publicError, readJson, writeJson } from '../c
 
 export function report(job,phase,details={}){
   job.phase=phase;job.role=details.role??null;job.step=details.step??null;job.updatedAt=Date.now();
+  // Keep only observed, public-facing milestones, not command output or reasoning.
+  if(!job.step&&phase!=='approval')return;
+  const item={phase,role:job.role,step:job.step,subject:details.subject?.replace(/\s+/g,' ').trim().slice(0,160)||null};
+  const activity=job.activity??=[];
+  if(JSON.stringify(activity.at(-1))!==JSON.stringify(item)){
+    activity.push(item);
+    if(activity.length>32)activity.shift();
+  }
 }
 
 export function jobStatus(job){
   const now=job.finished??Date.now();
   return {id:job.id,tool:job.kind,phase:job.phase,pending:job.pending,result:job.result,finished:job.finished!==null,
-    role:job.role,step:job.step,elapsedMs:now-job.startedAt,activityAgeMs:now-job.updatedAt};
+    role:job.role,step:job.step,activity:job.activity??[],elapsedMs:now-job.startedAt,activityAgeMs:now-job.updatedAt,
+    ...(!job.finished?{request:job.request}:{})};
 }
 
 // Receipts prevent replay after a restart. The tool record/chat remains the
@@ -119,7 +128,8 @@ export function createJobManager({runner,onError}){
     check(!jobs.has(jobId),'REQUEST_CONFLICT','That request ID belongs to a different session.',409);
     prune();check(jobs.size<128,'BUSY','Too many tasks are running.',429);
     check(![...jobs.values()].some(j=>j.world===world.base&&j.sid===sid&&!j.finished),'BUSY','Wait for or stop the current session task.',409);
-    const job={id:jobId,kind,signature,world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
+    const request=kind==='chat'?input:kind==='search'?input?.query:kind==='interact'?input?.action:null;
+    const job={id:jobId,kind,signature,request:typeof request==='string'?request:null,world:world.base,sid,pending:null,controller:new AbortController,result:null,finished:null,startedAt:Date.now()};
     report(job,'starting');
     jobs.set(job.id,job);
     const announce=({phase,...details})=>{if(!job.pending&&!job.finished&&!job.controller.signal.aborted)report(job,phase,details);};

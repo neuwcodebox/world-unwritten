@@ -8,6 +8,33 @@ export function icon(name){
   svg.setAttribute('aria-hidden','true');svg.classList.add('icon');
   use.setAttribute('href','#i-'+name);svg.append(use);return svg;
 }
+const phaseLabels={
+  starting:'Connecting to your AI…',thinking:'Considering your request…',writing:'Writing a reply…',
+  approval:'Waiting for your approval',retrying:'Reconnecting…',cancelling:'Stopping…',
+  unconfirmed:'Submission unconfirmed. Check its status before retrying.',
+  disconnected:'Status unavailable. The request may still be running.',
+};
+
+export function progressLine({phase,step,role,subject,tool}){
+  if(phase==='starting'&&!role&&tool!=='chat')return {label:t('Starting the request…'),icon:tool==='search'?'search':tool==='open'?'paper':'action'};
+  if(phase==='approval')return {label:t(phaseLabels.approval),icon:'action'};
+  if(step==='search')return {label:subject?t('Searching records for “{subject}”',{subject}):t('Searching records…'),icon:'search'};
+  if(step==='open')return {label:subject?t('Reading “{subject}”',{subject}):t('Opening record…'),icon:'paper'};
+  if(step==='expand')return {label:t('Checking for more records…'),icon:'search'};
+  if(step==='publish')return {label:t('Saving to the world…'),icon:'paper'};
+  if(step==='action'||role==='actor')return {label:t(role==='actor'?'Waiting for a character’s response…':'Working through the action…'),icon:'action'};
+  if(step==='review'||role==='master'&&!['retrying','cancelling','disconnected','unconfirmed'].includes(phase))return {label:t('Reviewing world records…'),icon:'paper'};
+  return {label:t(phaseLabels[phase]??'Considering your request…'),icon:'brand'};
+}
+
+function workDetail(item){
+  if(item.subject&&item.step==='search')return t('Search: {subject}',{subject:item.subject});
+  if(item.subject&&item.step==='open')return t('Read: {subject}',{subject:item.subject});
+  return t(item.phase==='approval'?'Requested action approval':({
+    search:'Record search',open:'Record lookup',expand:'Additional record check',review:'World record review',
+    publish:'Saving world changes',respond:'Character response requested',action:'Action handling',
+  }[item.step]??'World activity'));
+}
 export function mountViews({button,invoke,prime}){
   const feed=el('feed'), dialog=el('record-dialog');
   const read=doc=>{
@@ -67,17 +94,20 @@ export function mountViews({button,invoke,prime}){
     for(const doc of docs)group.append(recordRow(doc));
     return group;
   }
+  function assistantRow(markName){
+    const entry=text('div','','assistant-reply'),mark=text('span','','assistant-mark');
+    const content=text('div','','reply-content');
+    mark.append(icon(markName));entry.append(mark,content);return {entry,content};
+  }
   function conversation({user,reply,events}){
     const turn=text('article','','turn');
     if(user)turn.append(text('p',user,'user-text'));
     const sources=related(references(events));
     if(reply||sources){
-      const entry=text('div','','assistant-reply'), mark=text('span','','assistant-mark');
-      mark.append(icon('brand'));entry.append(mark);
-      const content=text('div','','reply-content');
+      const {entry,content}=assistantRow('brand');
       if(reply)content.append(prose(reply));
       if(sources)content.append(sources);
-      entry.append(content);turn.append(entry);
+      turn.append(entry);
     }
     return turn;
   }
@@ -116,12 +146,50 @@ export function mountViews({button,invoke,prime}){
     const rows=mode==='chat'?turns.map(conversation):mode==='search'?[...records].reverse().map(search):actions.map(action);
     feed.replaceChildren(...(rows.length?rows:[empty(mode)]));
   }
-  function pending(tool,input){
-    feed.querySelector('.empty')?.remove();
-    const user=text('div','','turn pending-turn');
-    if(tool==='chat'||tool==='interact')user.append(text('p',tool==='chat'?input:input.action,'user-text'));
-    else if(tool==='search')user.append(text('h3',input.query));
-    if(user.childNodes.length)feed.append(user);
+  function progress(view,{requestVisible=false}={}){
+    if(!view){feed.querySelector('.pending-turn')?.remove();return null;}
+    const {id,tool,request,phase,step,role,activity=[]}=view;
+    const tail=activity.at(-1);
+    const subject=tail?.step===step&&tail?.role===role&&tail?.phase===phase?tail?.subject:null;
+    const current=progressLine({phase,step,role,subject,tool});
+    let group=feed.querySelector('.pending-turn');
+    if(!group||group.dataset.job!==id){
+      group?.remove();feed.querySelector('.empty')?.remove();
+      group=text('article','','turn pending-turn');group.dataset.job=id;
+      const requestNode=text('p','','user-text pending-request');requestNode.hidden=true;
+      const {entry,content}=assistantRow('brand');
+      const card=text('div','','progress-card');
+      const line=text('div','','progress-line');line.setAttribute('role','status');
+      const details=text('details','','work-steps');details.hidden=true;
+      const summary=text('summary',''),list=text('ol','');
+      details.append(summary,list);card.append(line,details);
+      content.append(card);group.append(requestNode,entry);
+      if(tool==='search')feed.prepend(group);else feed.append(group);
+    }
+    const requestNode=group.querySelector('.pending-request');
+    const showRequest=Boolean(request&&!requestVisible&&tool!=='open');
+    requestNode.hidden=!showRequest;
+    if(showRequest&&requestNode.textContent!==request)requestNode.textContent=request;
+    const line=group.querySelector('.progress-line');
+    if(line.dataset.label!==current.label){
+      line.dataset.label=current.label;
+      line.replaceChildren(icon(current.icon),text('span',current.label));
+    }
+    group.dataset.phase=phase;
+    const details=group.querySelector('.work-steps');
+    details.hidden=!activity.length;
+    const summary=details.querySelector('summary');
+    const summaryText=t('Work details ({n})',{n:activity.length});
+    if(summary.textContent!==summaryText)summary.textContent=summaryText;
+    const key=JSON.stringify([summaryText,activity]);
+    if(details.dataset.source!==key){
+      details.dataset.source=key;
+      details.querySelector('ol').replaceChildren(...activity.map(item=>{
+        const {icon:kind}=progressLine(item);
+        const row=text('li','');row.append(icon(kind),text('span',workDetail(item)));return row;
+      }));
+    }
+    return group.querySelector('.reply-content');
   }
   function log(events){
     const body=el('events');clear(body);
@@ -135,5 +203,5 @@ export function mountViews({button,invoke,prime}){
       body.append(item);
     }
   }
-  return {render,pending,log,read};
+  return {render,progress,log,read};
 }

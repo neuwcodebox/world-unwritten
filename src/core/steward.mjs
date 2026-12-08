@@ -9,7 +9,7 @@ const template=fileURLToPath(new URL('../../templates/world/',import.meta.url));
 
 export async function runSteward(world,meta,identity,sid,request,signal,announce){
   const runner=world.lib.runner, req=randomUUID();
-  announce({phase:'working',role:'master',step:'prepare'});
+  announce({phase:'working',role:'master',step:request.tool==='interact'?'action':'expand'});
   const temp=world.file('staging/master'), draft=path.join(temp,'draft'), exchanges=path.join(draft,'exchange');
   const roles=await world.access.roles(), identities=await world.access.identities(), actorTransactions=new Map();
   const answered=new Set();
@@ -48,6 +48,7 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
         answered.add(callHash);advanced=true;
         const txn=actorTransactions.get(x.actor)??{base:meta.actorThreads?.[x.actor]??null};
         actorTransactions.set(x.actor,txn);
+        announce({phase:'working',role:'actor',step:'respond'});
         previous.push(await consultActor(world,draft,meta,x,signal,perspective,txn,announce));
       }
       check(advanced,'MASTER_STALLED','The world repeated the same actor requests without new information.',502);

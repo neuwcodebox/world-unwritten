@@ -76,7 +76,7 @@ export async function launchHttp({library,runner,port=0,owner=token(),onError=()
         if(verb==='identities'&&method==='POST')return json(res,201,await world.access.addIdentity(data));
         if(verb==='identity-roles'&&method==='POST')return json(res,200,await world.access.setIdentityRoles(data.identity,data.roles));
         if(verb==='credentials'&&method==='GET')return json(res,200,await world.access.credentials(new URL(req.url,origin).searchParams.get('identity')));
-        if(verb==='credential'&&method==='POST')return json(res,201,await world.access.issue(data.identity,data.label));
+        if(verb==='credential'&&method==='POST')return json(res,201,{...await world.access.issue(data.identity,data.label),url:origin+'/mcp/'+w});
         if(verb==='revoke'&&method==='POST')return json(res,200,await world.access.revoke(data.identity,data.credential));
         if(verb==='sessions'&&method==='GET')return json(res,200,await world.sessions(new URL(req.url,origin).searchParams.get('identity')));
         if(verb==='sessions'&&method==='POST')return json(res,201,{sid:await world.newSession(data.identity)});

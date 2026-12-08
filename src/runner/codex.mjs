@@ -63,7 +63,8 @@ export class CodexRunner {
     announce({phase:'starting',role});
     const rpc=await this.connection(role);
     const work=new AbortController();
-    let threadId, turnId, ended=false, didOpen=false;
+    let threadId, turnId, ended=false, didOpen=false, playerToolCalls=0;
+    const commentary=new Set();
     const cancel=()=>{
       work.abort(signal?.aborted?signal.reason:new Fault('CANCELLED','The owning Codex turn stopped.',499));
       if(threadId&&turnId)void rpc.call('turn/interrupt',{threadId,turnId},3000).catch(()=>{});
@@ -111,9 +112,10 @@ export class CodexRunner {
       const state={threadId,overrides:{model:model??null,effort:effort??null}};
       rpc.handler=async params=>{
         if(params.threadId!==threadId||role!=='player'||!dynamicTools.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
+        playerToolCalls++;
         try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
         catch(e){return {success:false,contentItems:[{type:'inputText',text:toolError(e).message}]};}
-        finally{if(!work.signal.aborted)announce({phase:'thinking',role});}
+        finally{if(--playerToolCalls===0&&!work.signal.aborted)announce({phase:'thinking',role});}
       };
       announce({phase:'thinking',role});
       let finalText='';
@@ -125,10 +127,13 @@ export class CodexRunner {
         if(p?.threadId&&p.threadId!==threadId)return;
         if(turnId&&p?.turnId&&p.turnId!==turnId)return;
         if(method==='item/completed'&&p.item?.type==='agentMessage'&&p.item.phase!=='commentary')finalText=p.item.text;
-        if(method==='turn/started'||method==='item/agentMessage/delta'||method.startsWith('item/reasoning/'))
+        if(method==='item/started'&&p.item?.type==='agentMessage'&&p.item.phase==='commentary')commentary.add(p.item.id);
+        if(method==='item/agentMessage/delta'&&role==='player'&&p.delta&&!playerToolCalls&&!commentary.has(p.itemId))
+          announce({phase:'writing',role});
+        else if(!playerToolCalls&&(method==='turn/started'||method.startsWith('item/reasoning/')))
           announce({phase:'thinking',role});
         if(method==='item/commandExecution/outputDelta'||method==='item/started'&&p.item?.type==='commandExecution')
-          announce({phase:'working',role,step:'tool'});
+          announce({phase:'working',role,step:'review'});
         if(method==='error'&&!settled){
           if(p.willRetry===true)announce({phase:'retrying',role});
           if(p.willRetry===false){settled=true;rejectTurn(new Fault('RUNNER_TURN',String(p.error?.message??'Codex reported a terminal error.').slice(0,260),502));}

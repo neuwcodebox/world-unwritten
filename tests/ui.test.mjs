@@ -43,3 +43,31 @@ test('later pages of a record search stay in the original result group',()=>{
   assert.equal(records.length,1);assert.deepEqual(records[0].result.results.map(x=>x.id),['first','second']);
   assert.equal(records[0].result.nextOffset,undefined);assert.equal(first.result.nextOffset,1);
 });
+
+test('chat progress distinguishes actual search, reading, writing and approval without displaying runner output',async()=>{
+  const {progressLine}=await import('../web/views.js');
+  const {setLocale}=await import('../web/i18n.js');
+  setLocale('en');
+  assert.equal(progressLine({phase:'working',step:'search',subject:'ferry'}).label,'Searching records for “ferry”');
+  assert.equal(progressLine({phase:'working',step:'open',subject:'Harbour Log'}).label,'Reading “Harbour Log”');
+  assert.equal(progressLine({phase:'writing'}).label,'Writing a reply…');
+  assert.equal(progressLine({phase:'approval'}).label,'Waiting for your approval');
+  assert.equal(progressLine({phase:'working',step:'review',subject:'private/command.sh'}).label,'Reviewing world records…');
+  setLocale('ko');
+  assert.equal(progressLine({phase:'working',step:'open',subject:'항구 일지'}).label,'《항구 일지》 읽는 중…');
+});
+
+test('job status retains distinct observable activity even when a poll misses a step',async()=>{
+  const {report,jobStatus}=await import('../src/transport/jobs.mjs');
+  const job={finished:null,startedAt:Date.now(),request:'Find the ferry'};
+  report(job,'working',{step:'search',subject:'  ferry\n   route  '});
+  report(job,'working',{step:'search',subject:'ferry route'});
+  report(job,'working',{step:'open',subject:'Harbour Log',body:'private'});
+  report(job,'working',{step:'review',role:'master',command:'private'});
+  report(job,'writing',{role:'player'});
+  const status=jobStatus(job);
+  assert.equal(status.request,'Find the ferry');
+  assert.equal(status.phase,'writing');
+  assert.deepEqual(status.activity.map(row=>[row.step,row.subject]),[['search','ferry route'],['open','Harbour Log'],['review',null]]);
+  assert.equal(JSON.stringify(status).includes('private'),false);
+});
