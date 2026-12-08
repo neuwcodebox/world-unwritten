@@ -29,9 +29,7 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
       if(error.code!=='ENOENT')throw error;
       await atomic(historyFile,'');
     });
-    let result, prompt=request.tool==='search'
-      ?'Review the search entries in exchange/request.json together, using the search contract in AGENTS.md.'
-      :'Handle the new request in exchange/request.json.';
+    let result,prompt='Use AGENTS.md to handle the request in exchange/request.json.';
     for(;;){
       signal?.throwIfAborted();
       await fs.rm(path.join(exchanges,'result.json'),{force:true});
@@ -59,7 +57,7 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
       }
       check(advanced,'MASTER_STALLED','The world repeated the same actor requests without new information.',502);
       await writeJson(path.join(exchanges,'actor-results.json'),previous);
-      prompt='Continue the current request using the latest replies in exchange/actor-results.json.';
+      prompt='Continue the request in exchange/request.json with the actor replies in exchange/actor-results.json.';
     }
     signal?.throwIfAborted();
     check(result?.status!=='actors'&&typeof result?.text==='string'&&(result.refs==null||Array.isArray(result.refs)&&result.refs.every(id)),'MASTER_CONTRACT','The world did not finish with a valid response.',502);
@@ -100,6 +98,6 @@ async function consultActor(world,draft,meta,x,signal,files,transaction,announce
   await fs.mkdir(cwd,{recursive:true});
   await fs.copyFile(path.join(template,'actor-instructions.md'),path.join(cwd,'AGENTS.md'));
   await atomic(path.join(cwd,'perspective.md'),record);
-  const text=await world.lib.runner.actor({key:`actor:${meta.id}:${x.actor}`,cwd,...meta.agents.master,signal,transaction,announce,prompt:`Your current record:\n${record}\n\nAn event that reaches you:\n${x.stimulus}\n\nDecide your own reaction or action. Do not narrate anyone else’s hidden state.`});
+  const text=await world.lib.runner.actor({key:`actor:${meta.id}:${x.actor}`,cwd,...meta.agents.master,signal,transaction,announce,prompt:`What you know:\n${record}\n\nWhat just reached you:\n${x.stimulus}\n\nHow do you respond?`});
   return {actor:x.actor,text};
 }

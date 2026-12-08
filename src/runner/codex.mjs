@@ -93,10 +93,11 @@ export class CodexRunner {
         ...(role==='master'?{web_search:'disabled',features:{apps:false,plugins:false},mcp_servers:disabled}:{...CLEAN,mcp_servers:disabled}),
         ...(role!=='master'?{default_permissions:'world-observer',permissions:{'world-observer':{filesystem:{':root':'deny',':minimal':'read',':workspace_roots':'read'}}}}:{}),
       };
-      const identity=role==='player'?
-        'You are the user’s research and communications assistant. Use the available records; distinguish evidence from guesses. Do not perform actions unless directed. Relay a direct action faithfully. Do not claim to have access you do not have. When asked about the current date in your research, use the records; do not infer it from a computer clock or invent an exact date.':
-        role==='actor'?'Speak and decide from your own standpoint. You receive only your own record and observations. Respond with your intended action or words.':
-        'You maintain the current world workspace. Follow its AGENTS.md. Use shell in this workspace and write the response file as requested.';
+      const roleInstruction={
+        master:'Develop this world according to its AGENTS.md. Work inside the task workspace and write the requested result.',
+        actor:'Respond from your own record and observations. Give only your own words or intended action.',
+        player:'Help the user investigate with the available tools. Ground dates and claims in records. Carry out only actions the user requests.',
+      }[role];
       const previous=transaction?(transaction.thread??transaction.base):await readJson(this.saved(key),null);
       const base=view?.config??{};
       // A resumed Codex thread can retain its previous model/effort. Resolve
@@ -106,7 +107,7 @@ export class CodexRunner {
       const runModel=model??base.model??known.find(m=>m.isDefault)?.model;
       const baseEffort=(!model||model===base.model)?base.model_reasoning_effort:null;
       const runEffort=effort??baseEffort??known.find(m=>m.model===runModel)?.defaultEffort;
-      const settings={cwd:path.resolve(cwd),approvalPolicy:'never',config:profile,developerInstructions:identity,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer'}),...(runModel?{model:runModel}:{})};
+      const settings={cwd:path.resolve(cwd),approvalPolicy:'never',config:profile,developerInstructions:roleInstruction,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer'}),...(runModel?{model:runModel}:{})};
       // A resumed thread keeps its dynamic tool registrations. Verify identity via the caller's current handler.
       let response;
       if(previous?.threadId){
