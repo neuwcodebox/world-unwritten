@@ -37,9 +37,9 @@ function remember() {
 
 const endpoint = (suffix = '') => '/api/worlds/' + state.world + suffix;
 
-async function api(url, data) {
+async function api(url, data, method = data === undefined ? 'GET' : 'POST') {
   const response = await fetch(url, {
-    method: data === undefined ? 'GET' : 'POST',
+    method,
     headers: {
       'x-world-owner': state.owner ?? '',
       ...(data === undefined ? {} : { 'content-type': 'application/json' }),
@@ -307,14 +307,80 @@ function showWorlds() {
   el('world-list').replaceChildren(
     ...state.worlds.map((w) => {
       const saved = savedWorld(w.id);
-      return navigationRow({
+      const row = text('div', '', 'world-row');
+      const open = navigationRow({
         href: workspaceUrl(w.id, saved?.identity, saved?.sid),
         title: w.title,
         glyph: 'paper',
       });
+      const remove = button(t('Delete'), () => confirmDeletion(w), 'quiet danger');
+      remove.setAttribute('aria-label', t('Delete {name}', { name: w.title }));
+      remove.setAttribute('aria-haspopup', 'dialog');
+      row.append(open, remove);
+      return row;
     }),
   );
 }
+
+const deleteDialog = el('delete-dialog');
+let worldToDelete;
+let deleting = false;
+
+function confirmDeletion(world) {
+  worldToDelete = world;
+  el('world-list-status').textContent = '';
+  el('delete-error').textContent = '';
+  el('delete-world-name').textContent = world.title;
+  deleteDialog.showModal();
+}
+
+deleteDialog.addEventListener('cancel', (event) => {
+  if (deleting) {
+    event.preventDefault();
+  }
+});
+el('delete-world').onsubmit = async (event) => {
+  event.preventDefault();
+  if (deleting || !worldToDelete) {
+    return;
+  }
+  const { id, title } = worldToDelete;
+  const cancel = el('cancel-delete');
+  const confirm = el('confirm-delete');
+  const errorLine = el('delete-error');
+  deleting = cancel.disabled = confirm.disabled = true;
+  confirm.firstChild.data = t('Deleting…');
+  errorLine.textContent = '';
+  let cleaned = true;
+  try {
+    ({ cleaned } = await api('/api/worlds/' + id, undefined, 'DELETE'));
+  } catch (error) {
+    if (error.status !== 404) {
+      errorLine.textContent = error.message;
+      return;
+    }
+  } finally {
+    deleting = cancel.disabled = confirm.disabled = false;
+    confirm.firstChild.data = t('Delete world');
+  }
+
+  if (remembered.world === id) {
+    remembered = {};
+  }
+  if (oldSelection().world === id) {
+    localStorage.removeItem('wu-last');
+  }
+  sessionStorage.removeItem('wu-selection:' + id);
+  const index = state.worlds.findIndex((world) => world.id === id);
+  state.worlds = state.worlds.filter((world) => world.id !== id);
+  deleteDialog.close();
+  showWorlds();
+  const links = el('world-list').querySelectorAll('a');
+  (links[Math.min(index, links.length - 1)] ?? el('open-create')).focus();
+  el('world-list-status').textContent = cleaned
+    ? t('Deleted {name}.', { name: title })
+    : t('Removed {name} from the list. Some local files could not be deleted.', { name: title });
+};
 
 let creating = false;
 let examples = [];

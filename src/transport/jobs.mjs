@@ -223,7 +223,7 @@ export function createJobManager({ runner, onError }) {
               };
             }
           }
-          return world.invoke(identity, sid, tool, args, { signal, announce, turn });
+          return world.use(() => world.invoke(identity, sid, tool, args, { signal, announce, turn }));
         },
         scope,
       );
@@ -330,7 +330,7 @@ export function createJobManager({ runner, onError }) {
     };
     report(job, 'starting');
     jobs.set(job.id, job);
-    job.done = runJob(world, job, receipts, { identity, input, request });
+    job.done = world.use(() => runJob(world, job, receipts, { identity, input, request }));
     return job.id;
   }
 
@@ -342,6 +342,13 @@ export function createJobManager({ runner, onError }) {
 
   return {
     start,
+    forgetWorld(base) {
+      for (const [key, job] of jobs) {
+        if (job.world === base) {
+          jobs.delete(key);
+        }
+      }
+    },
     status(jobId) {
       return jobStatus(get(jobId));
     },

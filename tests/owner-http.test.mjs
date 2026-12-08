@@ -60,6 +60,79 @@ test('each example opens with its own starting point and unwritten records', asy
   assert.equal(previousDefault.title, 'Second Korean War');
 });
 
+test('the owner can delete an idle world with its sessions and connections', async (t) => {
+  const searching = Promise.withResolvers();
+  const finishSearch = Promise.withResolvers();
+  const runner = {
+    async master() {
+      searching.resolve();
+      await finishSearch.promise;
+      throw new Fault('RUNNER_STOPPED', 'The test search was stopped.', 502);
+    },
+    async player({ onTool }) {
+      await onTool('interact', { action: 'Ask about the ferry.' });
+      return 'Done';
+    },
+  };
+  const { library, harbour, sid } = await createRuntimeFixture(t, runner);
+  const { id } = await harbour.meta();
+  const other = await library.create({ title: 'Other world', seed: 'A busy port.' });
+  const otherMeta = await other.meta();
+  const { token } = await harbour.access.issue('visitor');
+  const app = await launchHttp({ library, runner });
+  t.after(() => app.close());
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('/mcp/' + id, app.origin), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  );
+  const identity = 'visitor';
+  const route = '/api/worlds/' + id;
+  const remove = (headers) => fetch(app.origin + route, { method: 'DELETE', headers });
+  const owner = { 'x-world-owner': app.owner };
+  assert.equal((await remove({ authorization: 'Bearer ' + token })).status, 403);
+  assert.equal((await remove({ ...owner, origin: 'http://elsewhere.invalid' })).status, 403);
+  await requestOwnerJson(app, '/api/selection', { world: id, identity, sid });
+  const { job } = await requestOwnerJson(app, route + '/invoke', {
+    identity,
+    sid,
+    tool: 'chat',
+    input: 'Ask about the ferry.',
+  });
+  const jobRoute = '/api/jobs/' + job;
+  const status = () => requestOwnerJson(app, jobRoute);
+  await waitForJob(status, (value) => value.phase === 'approval');
+  const busy = await remove(owner);
+  assert.equal(busy.status, 409);
+  assert.equal((await busy.json()).error, 'WORLD_BUSY');
+  assert.equal((await requestOwnerJson(app, route)).id, id);
+
+  await requestOwnerJson(app, jobRoute + '/cancel', {});
+  assert.equal((await waitForJob(status)).phase, 'cancelled');
+
+  const search = client.callTool({ name: 'search', arguments: { query: 'ferry' } });
+  try {
+    await Promise.race([searching.promise, search.then(() => assert.fail('Search already ended.'))]);
+    assert.equal((await remove(owner)).status, 409);
+  } finally {
+    finishSearch.resolve();
+  }
+  assert.equal((await search).isError, true);
+
+  const deleted = await waitForJob(() => remove(owner), (response) => response.status !== 409);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { cleaned: true });
+  assert.deepEqual((await fs.readdir(library.root)).sort(), ['.last-selection.json', otherMeta.id]);
+  assert.equal(await requestOwnerJson(app, '/api/selection'), null);
+  assert.deepEqual((await requestOwnerJson(app, '/api/worlds')).map((world) => world.id), [otherMeta.id]);
+  assert.equal((await requestOwner(app, route)).status, 404);
+  assert.equal((await requestOwner(app, jobRoute)).status, 404);
+  assert.equal((await remove(owner)).status, 404);
+  await assert.rejects(client.listTools(), { code: 404 });
+});
+
 test('loopback interface, human-controlled assistant actions, and a real MCP client', async (t) => {
   const runner = {
     inspect: async () => ({ ready: true, mode: 'chatgpt' }),

@@ -63,23 +63,27 @@ export function mcpHttp(library) {
     const lifetime = new AbortController();
     const server = toolServer(async (name, args, signal) => {
       const operationSignal = AbortSignal.any([signal, lifetime.signal]);
-      return abortable(async () => {
-        const current = await world.access.identity(identity.id);
-        const scope = JSON.stringify([
-          worldId,
-          identity.id,
-          identity.credential,
-          worldSession,
-          [...current.roles].sort(),
-        ]);
-        return contract.invoke(
-          name,
-          args,
-          (tool, input) =>
-            world.invoke(identity.id, worldSession, tool, input, { signal: operationSignal }),
-          scope,
-        );
-      }, operationSignal);
+      return abortable(
+        () =>
+          world.use(async () => {
+            const current = await world.access.identity(identity.id);
+            const scope = JSON.stringify([
+              worldId,
+              identity.id,
+              identity.credential,
+              worldSession,
+              [...current.roles].sort(),
+            ]);
+            return contract.invoke(
+              name,
+              args,
+              (tool, input) =>
+                world.invoke(identity.id, worldSession, tool, input, { signal: operationSignal }),
+              scope,
+            );
+          }),
+        operationSignal,
+      );
     });
 
     let entry;
@@ -145,11 +149,8 @@ export function mcpHttp(library) {
     return entry;
   }
 
-  async function handle(req, res, worldId, body) {
-    const auth = String(req.headers.authorization ?? '').match(/^Bearer ([^\s]+)$/i);
-    check(auth, 'FORBIDDEN', 'Player bearer token required.', 401);
-    const world = await library.get(worldId);
-    const identity = await world.access.authenticate(auth[1]);
+  async function handleWorld(req, res, world, worldId, body, secret) {
+    const identity = await world.use(() => world.access.authenticate(secret));
     const sid = req.headers['mcp-session-id'];
     if (sid) {
       const entry = sessions.get(sid);
@@ -169,11 +170,11 @@ export function mcpHttp(library) {
       'Initialize the MCP connection first.',
     );
     check(sessions.size < 128, 'BUSY', 'Too many local MCP sessions.', 429);
-    const entry = await createSession(world, worldId, identity);
+    const entry = await world.use(() => createSession(world, worldId, identity));
     const { server, transport } = entry;
     try {
       // The credential may have been revoked while the conversation was opening.
-      await world.access.authenticate(auth[1]);
+      await world.access.authenticate(secret);
       entry.signal.throwIfAborted();
       await server.connect(transport);
       entry.track(req, res);
@@ -189,9 +190,18 @@ export function mcpHttp(library) {
   }
 
   return {
-    handle,
-    close: async () => {
-      await Promise.allSettled([...live].map((entry) => entry.server.close()));
+    async handle(req, res, worldId, body) {
+      const auth = String(req.headers.authorization ?? '').match(/^Bearer ([^\s]+)$/i);
+      check(auth, 'FORBIDDEN', 'Player bearer token required.', 401);
+      const world = await library.get(worldId);
+      await handleWorld(req, res, world, worldId, body, auth[1]);
+    },
+    async close(worldId) {
+      const entries = [...live].filter((entry) => worldId === undefined || entry.worldId === worldId);
+      for (const entry of entries) {
+        entry.stop();
+      }
+      await Promise.allSettled(entries.map((entry) => entry.server.close()));
     },
   };
 }

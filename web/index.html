@@ -113,6 +113,7 @@
           </button>
         </div>
         <p id="setup-error" class="error" role="alert"></p>
+        <p id="world-list-status" class="helper" role="status"></p>
         <div id="world-list" class="navigation-list"></div>
         <section id="examples" class="example-worlds" aria-labelledby="examples-heading" hidden>
           <h2 id="examples-heading">Example worlds</h2>
@@ -219,6 +220,26 @@
         </details>
         <p id="create-error" class="error" role="alert"></p>
         <div class="form-actions"><button type="submit">Create world</button></div>
+      </form>
+    </dialog>
+    <dialog
+      id="delete-dialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-world-name delete-description"
+    >
+      <div class="dialog-heading">
+        <h2 id="delete-title">Delete world?</h2>
+      </div>
+      <form id="delete-world" class="dialog-content form-stack">
+        <p id="delete-world-name"></p>
+        <p id="delete-description">This permanently deletes the world, its records, and its sessions from World Unwritten.</p>
+        <p id="delete-error" class="error" role="alert"></p>
+        <div class="form-actions">
+          <button id="cancel-delete" type="button" class="secondary" data-close autofocus>
+            Cancel
+          </button>
+          <button id="confirm-delete" type="submit" class="danger-primary">Delete world</button>
+        </div>
       </form>
     </dialog>
     <dialog id="record-dialog" aria-labelledby="record-title" class="reading">

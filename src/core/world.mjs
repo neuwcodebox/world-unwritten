@@ -249,9 +249,22 @@ export class Library {
     }
     return this.worlds.get(worldId);
   }
+
+  async remove(worldId) {
+    const world = await this.get(worldId);
+    const directory = await world.detach();
+    this.worlds.delete(worldId);
+    const cleanupError = await fs
+      .rm(directory, { recursive: true, force: true })
+      .catch((error) => error);
+    return { base: world.base, cleanupError };
+  }
 }
 
 export class World {
+  #active = 0;
+  #detached = false;
+
   constructor(lib, base) {
     this.lib = lib;
     this.base = base;
@@ -260,6 +273,38 @@ export class World {
     this.access = new WorldAccess(this.file('auth.json'));
     this.index = new Map();
     this.searchReviews = new SearchReviews(this);
+  }
+
+  async use(work) {
+    check(!this.#detached, 'NOT_FOUND', 'World not found.', 404);
+    this.#active++;
+    try {
+      return await work();
+    } finally {
+      this.#active--;
+    }
+  }
+
+  async detach() {
+    check(
+      !this.#detached && this.#active === 0,
+      'WORLD_BUSY',
+      'Wait for the world’s active requests to finish or stop them, then try again.',
+      409,
+    );
+    const directory = path.join(
+      this.lib.root,
+      '.deleted-' + path.basename(this.base) + '-' + randomUUID(),
+    );
+    this.#detached = true;
+    try {
+      // Remove the whole workspace from view before deleting any of its files.
+      await fs.rename(this.base, directory);
+      return directory;
+    } catch (error) {
+      this.#detached = false;
+      throw error;
+    }
   }
 
   file(name) {

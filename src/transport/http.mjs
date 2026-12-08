@@ -112,8 +112,7 @@ export async function launchHttp({
     });
   }
 
-  async function routeWorld(res, worldId, verb, method, data, params) {
-    const world = await library.get(worldId);
+  async function routeWorld(res, world, worldId, verb, method, data, params) {
     switch (verb) {
       case undefined:
         if (method === 'GET') {
@@ -276,7 +275,17 @@ export async function launchHttp({
     }
     if (resource === 'worlds') {
       if (worldId) {
-        return routeWorld(res, worldId, verb, method, data, url.searchParams);
+        if (method === 'DELETE' && parts.length === 3) {
+          const { base, cleanupError } = await library.remove(worldId);
+          jobs.forgetWorld(base);
+          await mcp.close(worldId);
+          if (cleanupError) {
+            onError(cleanupError);
+          }
+          return json(res, 200, { cleaned: !cleanupError });
+        }
+        const world = await library.get(worldId);
+        return world.use(() => routeWorld(res, world, worldId, verb, method, data, url.searchParams));
       }
       if (method === 'GET') {
         return json(res, 200, await library.list());

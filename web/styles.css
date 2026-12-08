@@ -122,6 +122,12 @@ button:disabled:hover {
 .danger {
   color: var(--danger);
 }
+.danger-primary {
+  background: var(--danger);
+}
+.danger-primary:hover {
+  background: #85271f;
+}
 .sr,
 .skip-link:not(:focus) {
   position: absolute;
@@ -318,6 +324,23 @@ main {
 }
 .library .navigation-list:empty {
   display: none;
+}
+.world-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  border-block-start: 1px solid var(--line);
+}
+.world-row:last-child {
+  border-block-end: 1px solid var(--line);
+}
+.world-row .navigation-row {
+  border: 0;
+}
+#delete-world-name {
+  font-weight: 670;
+  overflow-wrap: anywhere;
 }
 .navigation-row {
   inline-size: 100%;

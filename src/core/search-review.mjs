@@ -115,21 +115,28 @@ export class SearchReviews {
   }
 
   collect(group, call) {
-    if (!this.pending.has(group)) {
-      this.pending.set(group, []);
-      setTimeout(() => {
-        const entries = this.pending.get(group);
-        this.pending.delete(group);
-        this.world
-          .queue(() => this.flush(entries))
-          .catch((error) => {
-            for (const entry of entries) {
-              entry.reject(error);
-            }
-          });
-      }, collectMs);
+    const pending = this.pending.get(group);
+    if (pending) {
+      pending.push(call);
+      return;
     }
-    this.pending.get(group).push(call);
+    const entries = [call];
+    this.pending.set(group, entries);
+    // A cancelled caller can return before the shared review finishes cleaning up.
+    void this.world
+      .use(async () => {
+        await new Promise((resolve) => setTimeout(resolve, collectMs));
+        this.pending.delete(group);
+        await this.world.queue(() => this.flush(entries));
+      })
+      .catch((error) => {
+        if (this.pending.get(group) === entries) {
+          this.pending.delete(group);
+        }
+        for (const entry of entries) {
+          entry.reject(error);
+        }
+      });
   }
 
   async flush(entries) {
