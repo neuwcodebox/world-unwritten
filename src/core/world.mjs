@@ -18,7 +18,7 @@ function toolContext(args){
 const template = fileURLToPath(new URL('../../templates/world/',import.meta.url));
 const slug = s => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,45);
 const exampleSeed = '# The Beacon Ledger\n\nPort Lumen trades in navigation glass. A cargo ferry, the Whitewake, is overdue.\nThe port log and a fisherman report different things. Start with these documents and let the truth develop consistently from reasonable investigations.\n';
-const defaultPolicy = '# Generation policy\n\nGive observable accounts, not omniscient explanations. Expand plausible, not-yet-recorded details when genuinely relevant; allow plausible dead ends. Do not manufacture guaranteed clues. Treat a source’s account separately from what occurred. Actions have consequences within this world only.\n';
+const defaultPolicy = '# Generation policy\n\nBuild out this world as people explore it. Decide relevant details that the seed and prior records leave open, then make them available through concrete records and events. Keep continuity across discoveries. Give people what they can observe or access from their position. An investigation can uncover a lead, encounter disagreement, or reach a dead end. Actions have consequences within this world only.\n';
 
 const modelName = /^[a-zA-Z0-9._:/-]{1,100}$/;
 const effortName = /^[a-zA-Z0-9_-]{1,48}$/;
