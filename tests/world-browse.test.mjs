@@ -41,11 +41,13 @@ test('listings produce stable titles, open materializes just one page, and empti
     if(request.tool==='open'){
       opens++;await page(Number(request.id.split('-')[1]),'The gauge measured 155 mm above the 1993 baseline.');
     }else{
-      assert.equal(request.discover,'listing');listings++;
-      if(request.scope.site==='Ocean News'){
-        assert.equal(request.scope.section,'Gauges');
-        await Promise.all(Array.from({length:11},(_,i)=>page(i+1)));
-      }else if(request.scope.site==='Paper Clock')outcome.availability='absent';
+      for(const entry of request.searches){
+        assert.equal(entry.discover,'listing');listings++;
+        if(entry.scope?.site==='Ocean News'){
+          assert.equal(entry.scope.section,'Gauges');
+          await Promise.all(Array.from({length:11},(_,i)=>page(i+1)));
+        }else if(entry.scope?.site==='Paper Clock')outcome.absent=[entry.id];
+      }
     }
     await writeJson(path.join(cwd,'exchange/result.json'),outcome);
   }};
@@ -54,7 +56,7 @@ test('listings produce stable titles, open materializes just one page, and empti
   const sid=await world.newSession('visitor');
   const contract=createToolContract(), call=(tool,args)=>world.invoke('visitor',sid,tool,args);
   const search=(query,cursor)=>contract.invoke('search',{query,...(cursor?{cursor}:{})},call,sid);
-  assert.equal((await search('*')).availability,'not_indexed');assert.equal(listings,0);
+  assert.equal((await search('*')).availability,'unconfirmed');assert.equal(listings,1);
   assert.equal((await search('site:"Missing Index"')).availability,'unconfirmed');
   assert.equal((await search('site:"Paper Clock"')).availability,'absent');
   const q='site:"Ocean News" section:Gauges year:2054';
@@ -67,7 +69,7 @@ test('listings produce stable titles, open materializes just one page, and empti
   await assert.rejects(search('site:"Other"',first.nextCursor),{code:'STALE_SEARCH'});
   const second=await contract.invoke('search',{scope,cursor:first.nextCursor},call,sid);
   assert.equal(second.results.length,3);
-  assert.equal(listings,3);
+  assert.equal(listings,4);
   const selected=await contract.invoke('open',{id:first.results[0].url},call,sid);
   assert.match(selected.body,/155 mm/);
   assert.deepEqual(selected.navigation,{siteQuery:'site:"Ocean News"',sectionQuery:'site:"Ocean News" section:"Gauges"',yearFilter:'year:YYYY..YYYY'});
@@ -75,5 +77,69 @@ test('listings produce stable titles, open materializes just one page, and empti
   assert.equal(docs.filter(d=>d.status==='stub').length,10);
   assert.equal(opens,1);
   const again=await search(q);
-  assert.deepEqual(again.results,first.results);assert.equal(listings,3);assert.equal(opens,1);
+  assert.deepEqual(again.results,first.results);assert.equal(listings,4);assert.equal(opens,1);
+});
+
+test('nearby searches rank in parallel, share one master turn and receive separate results',{timeout:5000},async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'wu-world-batch-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+  const turns=[];
+  const runner={async master({cwd}){
+    const {request}=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
+    turns.push(request.searches);
+    const absent=request.searches.filter(q=>q.scope?.site==='Empty Clock').map(q=>q.id);
+    const existing=request.searches.find(q=>q.matches.some(row=>row.id==='harbour-log'));
+    if(existing)await fs.writeFile(path.join(cwd,'content/supplement.md'),'---\n'+JSON.stringify({
+      id:'supplement',title:existing.query+' supplement',source:'Harbor office',date:'2054',type:'report',access:['public'],
+    })+'\n---\nA missing table with the requested dates.');
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[],absent});
+  }};
+  const world=await new Library(root,runner,{lexicalOnly:true}).create({title:'Coast',example:true});
+  const sid=await world.newSession('visitor');
+  const rank=world.search.bind(world);
+  let concurrent=0,peak=0;
+  const gates=[];
+  world.search=async (...args)=>{
+    peak=Math.max(peak,++concurrent);
+    try{
+      if(turns.length===0)await new Promise(resolve=>{
+        gates.push(resolve);if(gates.length===2)for(const release of gates)release();
+      });
+      return await rank(...args);
+    }finally{concurrent--;}
+  };
+  // An exact title must not bypass the master even when a relevant page exists.
+  const exact=(await world.load((await world.meta()).head)).find(x=>x.id==='harbour-log').title;
+  const search=query=>world.invoke('visitor',sid,'search',{query},{turn:'same-turn'});
+  const [match,missing]=await Promise.all([search(exact),search('site:"Empty Clock"')]);
+  assert.equal(peak,2);
+  assert.equal(turns.length,1);assert.equal(turns[0].length,2);
+  assert.equal(turns[0].find(q=>q.query===exact).matches[0].id,'harbour-log');
+  assert.ok(match.results.some(row=>row.id==='harbour-log'));
+  assert.ok(match.results.some(row=>row.id==='supplement'));
+  assert.equal(missing.availability,'absent');
+  assert.equal(match.revision,missing.revision);
+  assert.deepEqual(await search(exact),match);
+  assert.deepEqual(await search('site:"Empty Clock"'),missing);
+  assert.equal(turns.length,1);
+});
+
+test('different sessions keep separate master turns even under concurrent searches',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'wu-separate-search-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+  const turns=[];
+  const runner={async master({cwd}){
+    const {request}=JSON.parse(await fs.readFile(path.join(cwd,'exchange/request.json'),'utf8'));
+    const chat=await fs.readFile(path.join(cwd,'exchange/session-chat.jsonl'),'utf8');
+    turns.push({chat,queries:request.searches.map(x=>x.query)});
+    await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
+  }};
+  const world=await new Library(root,runner,{lexicalOnly:true}).create({title:'Coast',example:true});
+  const a=await world.newSession('visitor'),b=await world.newSession('visitor');
+  await world.recordChat('visitor',a,{role:'user',text:'session-a-marker'});
+  await world.recordChat('visitor',b,{role:'user',text:'session-b-marker'});
+  await Promise.all([world.invoke('visitor',a,'search',{query:'glass'}),world.invoke('visitor',b,'search',{query:'moon'})]);
+  assert.equal(turns.length,2);
+  const {chat}=turns.find(turn=>turn.queries.includes('glass'));
+  assert.match(chat,/session-a-marker/);assert.doesNotMatch(chat,/session-b-marker/);
 });

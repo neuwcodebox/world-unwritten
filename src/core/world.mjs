@@ -3,10 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { atomic, append, check, digest, Fault, history, historyPage, id, manifest, readJson, withQueue, writeJson } from './files.mjs';
-import { canRead, describe, docsAt, Embedder, hasConfidentTextMatch, hybrid, norm, pageLinks, parseSearch, recordId, searchableDocs } from './search.mjs';
+import { canRead, describe, docsAt, Embedder, hybrid, pageLinks, parseSearch, recordId } from './search.mjs';
 
 import { WorldAccess } from './access.mjs';
 import { runSteward } from './steward.mjs';
+import { SearchReviews } from './search-review.mjs';
 
 const template = fileURLToPath(new URL('../../templates/world/',import.meta.url));
 const slug = s => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,45);
@@ -81,7 +82,7 @@ export class Library {
   }
 }
 export class World {
-  constructor(lib,base){this.lib=lib;this.base=base;this.queue=withQueue();this.metaQueue=withQueue();this.access=new WorldAccess(this.file('auth.json'));this.index=new Map;}
+  constructor(lib,base){this.lib=lib;this.base=base;this.queue=withQueue();this.metaQueue=withQueue();this.access=new WorldAccess(this.file('auth.json'));this.index=new Map;this.searchReviews=new SearchReviews(this);}
   file(name){return path.join(this.base,name);}
   async meta(){const m=await readJson(this.file('world.json'));return {...m,agents:agentsOf(m)};}
   definitionRevision({title,seed,policy}){return digest(JSON.stringify([title,seed,policy]));}
@@ -219,26 +220,8 @@ export class World {
           const mode=!terms?'browse':this.lib.lexicalOnly?'text-only':'hybrid';
           check(!offset||!args.mode||args.mode===mode,'STALE_SEARCH','Search mode changed. Start the search again.',409);
           announce({phase:'working',step:'search',subject:terms||filters.section||filters.site||null});
-          let out=await this.search(docs,identity,args?.query,{offset,signal});
-          const scoped=Object.keys(filters).length>0;
-          const listing=!terms&&Boolean(filters.site||filters.section);
-          const scopeKey=scoped?JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.section?norm(filters.section):null,filters.year??null]):norm(args.query);
-          const attemptFile=rev=>this.file('search-attempts/'+digest(JSON.stringify([rev,identity.id,[...identity.roles].sort(),scopeKey]))+'.json');
-          // A populated listing survives an article being filled in or other world edits.
-          const materialized=listing?attemptFile('listing'):null;
-          let attempt=await readJson(attemptFile(meta.head),null);
-          const visited=materialized&&out.results.length?await readJson(materialized,null):null;
-          const hasTextMatch=terms&&hasConfidentTextMatch(searchableDocs(docs,identity,filters),terms);
-          if(!offset&&(listing||terms&&!hasTextMatch)&&!attempt&&!visited&&this.lib.runner){
-            if(!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
-            const turn=await runSteward(this,meta,identity,sid,{tool,query:args.query,...(scoped?{scope:{terms,...filters},...(listing?{discover:'listing'}:{})}:{})},signal,announce);
-            revision=turn.revision;out=turn.search??out;
-            attempt={at:stamp,absence:turn.result.availability==='absent'?'confirmed':null};
-            await writeJson(attemptFile(revision),attempt);
-            if(materialized&&out.results.length)await writeJson(materialized,{at:stamp});
-          }
-          const availability=out.results.length?'available':attempt?.absence==='confirmed'?'absent':attempt?'unconfirmed':'not_indexed';
-          result={...out,revision,...(scoped||!terms?{availability}:{})};
+          result=await this.searchReviews.complete({identity,sid,chatTurn,signal,announce,query:args.query,terms,filters,offset,docs,revision});
+          revision=result.revision;
         }
         if(tool==='open'){
           const key=recordId(args?.id);

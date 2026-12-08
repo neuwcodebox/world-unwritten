@@ -132,11 +132,6 @@ export function searchableDocs(docs,identity,filters){
   });
 }
 
-export function hasConfidentTextMatch(docs, query){
-  const q=norm(query);
-  return docs.some(d=>[d.title,...d.aliases].some(t=>norm(t).includes(q))||norm(d.body).includes(q));
-}
-
 export function fullText(docs, query) {
   const q=norm(query), terms=[...new Set(lexical(q))];
   const pool=docs.map(d=>{

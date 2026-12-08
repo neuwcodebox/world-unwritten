@@ -30,7 +30,9 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
         await atomic(path.join(exchanges,target),'');
       });
     }
-    let result, prompt='Handle the new request in exchange/request.json.';
+    let result, prompt=request.tool==='search'
+      ?'Review the search entries in exchange/request.json together, using the search contract in AGENTS.md.'
+      :'Handle the new request in exchange/request.json.';
     for(;;){
       signal?.throwIfAborted();
       await fs.rm(path.join(exchanges,'result.json'),{force:true});
@@ -62,6 +64,10 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
     }
     signal?.throwIfAborted();
     check(result?.status!=='actors'&&typeof result?.text==='string'&&(result.refs==null||Array.isArray(result.refs)&&result.refs.every(id)),'MASTER_CONTRACT','The world did not finish with a valid response.',502);
+    if(request.tool==='search'&&result.absent!==undefined){
+      check(Array.isArray(result.absent)&&result.absent.every(id=>request.searches.some(q=>q.id===id)),
+        'MASTER_CONTRACT','Search absence must reference a supplied search ID.',502);
+    }
     if(result.status!=='done')return {revision:meta.head,result};
     announce({phase:'working',role:'master',step:'publish'});
     await fs.rm(exchanges,{recursive:true,force:true});
@@ -71,8 +77,10 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
     check(files.every(x=>/^(AGENTS\.md|seed\.md|policy\.md|(?:world|actors|content)\/.+\.md)$/.test(x.path)),'MASTER_CONTRACT','The world produced an unsupported file.',502);
     const nextDocs=await docsAt(draft,files);
     check(await world.access.acceptsVisibility(nextDocs),'MASTER_CONTRACT','The world used an unregistered visibility rule.',502);
-    const search=request.tool==='search'?await world.search(nextDocs,identity,request.query,{signal}):undefined;
     const revision=digest(JSON.stringify(files)).slice(0,24);
+    const search=request.tool==='search'&&revision!==meta.head
+      ?new Map(await Promise.all(request.searches.map(async ({id,query})=>[id,await world.search(nextDocs,identity,query,{signal})])))
+      :undefined;
     if(revision!==meta.head)await world.installRevision(draft,revision,signal);
     const actorThreads=Object.fromEntries([...actorTransactions].filter(([,txn])=>txn.thread).map(([id,txn])=>[id,txn.thread]));
     await world.updateMeta(current=>({...current,head:revision,actorThreads:{...current.actorThreads,...actorThreads}}),async()=>{
