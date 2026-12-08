@@ -16,15 +16,15 @@ const phaseLabels={
 };
 
 export function progressLine({phase,step,role,subject,tool}){
-  if(phase==='starting'&&!role&&tool!=='chat')return {label:t('Starting the request…'),icon:tool==='search'?'search':tool==='open'?'paper':'action'};
-  if(phase==='approval')return {label:t(phaseLabels.approval),icon:'action'};
-  if(step==='search')return {label:subject?t('Searching records for “{subject}”',{subject}):t('Searching records…'),icon:'search'};
-  if(step==='open')return {label:subject?t('Reading “{subject}”',{subject}):t('Opening record…'),icon:'paper'};
-  if(step==='expand')return {label:t('Checking for more records…'),icon:'search'};
-  if(step==='publish')return {label:t('Saving to the world…'),icon:'paper'};
-  if(step==='action'||role==='actor')return {label:t(role==='actor'?'Waiting for a character’s response…':'Working through the action…'),icon:'action'};
-  if(step==='review'||role==='master'&&!['retrying','cancelling','disconnected','unconfirmed'].includes(phase))return {label:t('Reviewing world records…'),icon:'paper'};
-  return {label:t(phaseLabels[phase]??'Considering your request…'),icon:'brand'};
+  if(phase==='starting'&&!role&&tool!=='chat')return t('Starting the request…');
+  if(phase==='approval')return t(phaseLabels.approval);
+  if(step==='search')return subject?t('Searching records for “{subject}”',{subject}):t('Searching records…');
+  if(step==='open')return subject?t('Reading “{subject}”',{subject}):t('Opening record…');
+  if(step==='expand')return t('Checking for more records…');
+  if(step==='publish')return t('Saving to the world…');
+  if(step==='action'||role==='actor')return t(role==='actor'?'Waiting for a character’s response…':'Working through the action…');
+  if(step==='review'||role==='master'&&!['retrying','cancelling','disconnected','unconfirmed'].includes(phase))return t('Reviewing world records…');
+  return t(phaseLabels[phase]??'Considering your request…');
 }
 
 function workDetail(item){
@@ -180,7 +180,7 @@ export function mountViews({button,invoke,prime}){
     const {id,tool,request,phase,step,role,activity=[]}=view;
     const tail=activity.at(-1);
     const subject=tail?.step===step&&tail?.role===role&&tail?.phase===phase?tail?.subject:null;
-    const current=progressLine({phase,step,role,subject,tool});
+    const label=progressLine({phase,step,role,subject,tool});
     let group=feed.querySelector('.pending-turn');
     if(!group||group.dataset.job!==id){
       group?.remove();feed.querySelector('.empty')?.remove();
@@ -200,13 +200,7 @@ export function mountViews({button,invoke,prime}){
     requestNode.hidden=!showRequest;
     if(showRequest&&requestNode.textContent!==request)requestNode.textContent=request;
     const line=group.querySelector('.progress-line');
-    if(line.dataset.label!==current.label){
-      line.dataset.label=current.label;
-      const mark=current.icon==='brand'?text('span','','progress-indicator'):icon(current.icon);
-      mark.setAttribute('aria-hidden','true');
-      line.replaceChildren(mark,text('span',current.label));
-    }
-    group.dataset.phase=phase;
+    if(line.textContent!==label)line.textContent=label;
     const details=group.querySelector('.work-steps');
     details.hidden=!activity.length;
     const summary=details.querySelector('summary');
@@ -215,10 +209,7 @@ export function mountViews({button,invoke,prime}){
     const key=JSON.stringify([summaryText,activity]);
     if(details.dataset.source!==key){
       details.dataset.source=key;
-      details.querySelector('ol').replaceChildren(...activity.map(item=>{
-        const {icon:kind}=progressLine(item);
-        const row=text('li','');row.append(icon(kind),text('span',workDetail(item)));return row;
-      }));
+      details.querySelector('ol').replaceChildren(...activity.map(item=>text('li',workDetail(item))));
     }
     return group.querySelector('.reply-content');
   }

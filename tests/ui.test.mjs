@@ -48,13 +48,13 @@ test('chat progress distinguishes actual search, reading, writing and approval w
   const {progressLine}=await import('../web/views.js');
   const {setLocale}=await import('../web/i18n.js');
   setLocale('en');
-  assert.equal(progressLine({phase:'working',step:'search',subject:'ferry'}).label,'Searching records for “ferry”');
-  assert.equal(progressLine({phase:'working',step:'open',subject:'Harbour Log'}).label,'Reading “Harbour Log”');
-  assert.equal(progressLine({phase:'writing'}).label,'Writing a reply…');
-  assert.equal(progressLine({phase:'approval'}).label,'Waiting for your approval');
-  assert.equal(progressLine({phase:'working',step:'review',subject:'private/command.sh'}).label,'Reviewing world records…');
+  assert.equal(progressLine({phase:'working',step:'search',subject:'ferry'}),'Searching records for “ferry”');
+  assert.equal(progressLine({phase:'working',step:'open',subject:'Harbour Log'}),'Reading “Harbour Log”');
+  assert.equal(progressLine({phase:'writing'}),'Writing a reply…');
+  assert.equal(progressLine({phase:'approval'}),'Waiting for your approval');
+  assert.equal(progressLine({phase:'working',step:'review',subject:'private/command.sh'}),'Reviewing world records…');
   setLocale('ko');
-  assert.equal(progressLine({phase:'working',step:'open',subject:'항구 일지'}).label,'《항구 일지》 읽는 중…');
+  assert.equal(progressLine({phase:'working',step:'open',subject:'항구 일지'}),'《항구 일지》 읽는 중…');
 });
 
 test('job status retains distinct observable activity even when a poll misses a step',async()=>{

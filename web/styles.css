@@ -84,15 +84,11 @@ textarea{resize:vertical}
 .user-text{justify-self:end;max-inline-size: min(86%,570px);background:var(--wash);border-radius:16px 16px 4px 16px;padding:.65rem .88rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .assistant-reply{display:grid;grid-template-columns:30px minmax(0,1fr);gap:.75rem;align-items:start}
 .progress-card{inline-size:fit-content;max-inline-size:100%;border:1px solid var(--line);border-radius:13px;border-start-start-radius:4px;background:var(--paper,#fff);padding:.55rem .72rem;color:var(--muted);font-size:.86rem}
-.progress-line{display:flex;gap:.5rem;align-items:center;min-block-size:1.6rem;font-weight:600;overflow-wrap:anywhere}
-.progress-line .icon,.work-steps .icon{flex:none;inline-size:1rem;block-size:1rem;color:var(--ink)}
-.pending-turn:not([data-phase=approval],[data-phase=unconfirmed],[data-phase=disconnected]) .progress-line .icon{animation:work-pulse 1.55s ease-in-out infinite}
-@keyframes work-pulse{50%{opacity:.42}}
-@media(prefers-reduced-motion:reduce){.pending-turn .progress-line .icon{animation:none!important}}
+.progress-line{min-block-size:1.6rem;font-weight:600;overflow-wrap:anywhere}
 .work-steps{margin-block-start:.23rem}
 .work-steps summary{cursor:pointer;min-block-size:2.15rem;padding:.5rem 0;line-height:1.25}
 .work-steps ol{margin:.2rem 0 0 .42rem;padding:.15rem 0 .2rem .6rem;list-style:none;border-inline-start:1px solid var(--line)}
-.work-steps li{display:flex;gap:.45rem;align-items:baseline;padding:.22rem 0;overflow-wrap:anywhere}
+.work-steps li{padding:.22rem 0;overflow-wrap:anywhere}
 .pending-turn .approval{margin:.65rem 0 0}
 .assistant-mark{display:grid;place-items:center;color:var(--green);inline-size:30px;block-size:30px;border:1px solid #cddcd1;border-radius:50%}
 .assistant-mark .icon{inline-size:20px;block-size:20px}
@@ -248,6 +244,3 @@ legend{padding:0;font-weight:680}
   .settings-nav button{min-block-size:36px;padding:.4rem .55rem;font-size:.84rem}
 }
 
-.progress-indicator{display:inline-block;flex:none;inline-size:.42rem;block-size:.42rem;margin-inline:.3rem;border-radius:50%;background:currentColor}
-.pending-turn:not([data-phase=approval],[data-phase=unconfirmed],[data-phase=disconnected]) .progress-indicator{animation:work-pulse 1.55s ease-in-out infinite}
-@media(prefers-reduced-motion:reduce){.pending-turn .progress-indicator{animation:none}}
