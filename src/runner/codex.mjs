@@ -7,7 +7,7 @@ import { codexCommand } from './launch.mjs';
 import { projectChat } from './chat-history.mjs';
 import { dynamicTools, toolError } from '../core/tool-contract.mjs';
 
-const CLEAN={web_search:'disabled',features:{shell_tool:false,apps:false,plugins:false,unified_exec:false,multi_agent:false}};
+const OBSERVER_FEATURES={shell_tool:false,apps:false,plugins:false,unified_exec:false,multi_agent:false};
 async function catalog(rpc){
   const data=[];const seen=new Set();let cursor;
   do{
@@ -88,9 +88,20 @@ export class CodexRunner {
       if(who?.account?.type!=='chatgpt')throw new Fault('CODEX_LOGIN','Sign in to Codex with your ChatGPT account before running an AI session.',503);
       const view=await rpc.call('config/read',{cwd,includeLayers:false});
       const disabled=Object.fromEntries(Object.keys(view?.config?.mcp_servers??{}).map(n=>[n,{enabled:false}]));
+      const configuredCodeMode=view?.config?.features?.code_mode;
+      const codeMode=typeof configuredCodeMode==='boolean'?{enabled:configuredCodeMode}:configuredCodeMode??{};
+      const features={
+        ...(role==='master'?{apps:false,plugins:false}:OBSERVER_FEATURES),
+        current_time_reminder:false,
+        code_mode:{
+          ...codeMode,
+          excluded_tool_namespaces:[...new Set([...(codeMode.excluded_tool_namespaces??[]),'clock'])],
+          ...(codeMode.direct_only_tool_namespaces?{direct_only_tool_namespaces:codeMode.direct_only_tool_namespaces.filter(name=>name!=='clock')}:{}),
+        },
+      };
       const profile={
         include_environment_context_time:false,
-        ...(role==='master'?{web_search:'disabled',features:{apps:false,plugins:false},mcp_servers:disabled}:{...CLEAN,mcp_servers:disabled}),
+        web_search:'disabled',features,mcp_servers:disabled,
         ...(role!=='master'?{default_permissions:'world-observer',permissions:{'world-observer':{filesystem:{':root':'deny',':minimal':'read',':workspace_roots':'read'}}}}:{}),
       };
       const roleInstruction={

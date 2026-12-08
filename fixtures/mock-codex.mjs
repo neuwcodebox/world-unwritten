@@ -15,12 +15,15 @@ createInterface({input:process.stdin}).on('line',s=>{
   }else if(method==='account/read'){
     assert.equal(process.env.OPENAI_API_KEY,undefined);reply({account:{type:'chatgpt'}});
   }else if(method==='config/read'){
-    reply({config:{mcp_servers:{foreign:{enabled:true}}}});
+    reply({config:{mcp_servers:{foreign:{enabled:true}},features:{code_mode:{excluded_tool_namespaces:['custom'],direct_only_tool_namespaces:['clock','another']}}}});
   }else if(method==='model/list'){
     reply({data:[{model:'fixture-default',displayName:'Default fixture',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'}]},{model:'fixture-alternate',displayName:'Alternate fixture',supportedReasoningEfforts:[{reasoningEffort:'xhigh'}]}]});
   }else if(method==='thread/start'||method==='thread/resume'||method==='thread/fork'){
     assert.equal(p.approvalPolicy,'never');assert.equal(p.config.mcp_servers.foreign.enabled,false);
     assert.equal(p.config.include_environment_context_time,false);
+    assert.equal(p.config.features.current_time_reminder,false);
+    assert.deepEqual(p.config.features.code_mode.excluded_tool_namespaces,['custom','clock']);
+    assert.deepEqual(p.config.features.code_mode.direct_only_tool_namespaces,['another']);
     assert.equal(p.config.web_search,'disabled');assert.equal(p.config.features.apps,false);
     if(observe){
       assert.equal(p.permissions,'world-observer');
