@@ -1,110 +1,264 @@
 import assert from 'node:assert/strict';
-import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
 
-const send=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o}));
-const observe=process.argv.includes('features.shell_tool=false');
-let turnName, dynamicToolPending, threadId, playerTools=false, cwd, streamFixture;
-createInterface({input:process.stdin}).on('line',s=>{
-  const {id,method,params:p,result}=JSON.parse(s);
-  const reply=result=>send({id,result});
-  if(method==='initialize'){
-    assert.equal(p.capabilities.experimentalApi,true);reply({});
-  }else if(method==='account/read'){
-    assert.equal(process.env.OPENAI_API_KEY,undefined);reply({account:{type:'chatgpt'}});
-  }else if(method==='config/read'){
-    reply({config:{mcp_servers:{foreign:{enabled:true}},features:{code_mode:{excluded_tool_namespaces:['custom'],direct_only_tool_namespaces:['clock','another']}}}});
-  }else if(method==='model/list'){
-    reply({data:[{model:'fixture-default',displayName:'Default fixture',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'}]},{model:'fixture-alternate',displayName:'Alternate fixture',supportedReasoningEfforts:[{reasoningEffort:'xhigh'}]}]});
-  }else if(method==='thread/start'||method==='thread/resume'||method==='thread/fork'){
-    assert.equal(p.approvalPolicy,'never');assert.equal(p.config.mcp_servers.foreign.enabled,false);
-    assert.equal(p.config.include_environment_context_time,false);
-    assert.equal(p.config.features.current_time_reminder,false);
-    assert.deepEqual(p.config.features.code_mode.excluded_tool_namespaces,['custom','clock']);
-    assert.deepEqual(p.config.features.code_mode.direct_only_tool_namespaces,['another']);
-    assert.equal(p.config.web_search,'disabled');assert.equal(p.config.features.apps,false);
-    if(observe){
-      assert.equal(p.permissions,'world-observer');
-      assert.equal(p.config.permissions['world-observer'].filesystem[':root'],'deny');
-      assert.equal(p.config.features.shell_tool,false);
-      if(method==='thread/start'){assert.deepEqual(p.environments,[]); if(p.dynamicTools)assert.deepEqual(p.dynamicTools.map(x=>x.name),['search','open','interact']);}
-    }else{
-      assert.equal(p.sandbox,'workspace-write');
-      if(method==='thread/start')assert.equal(p.ephemeral,false);
-      if(!fs.existsSync(path.join(p.cwd,'exchange','request.json')))fs.writeFileSync(path.join(p.cwd,'result.txt'),'written');
-    }
-    if(p.threadId==='gone'){send({id,error:{message:'thread not found'}});return;}
-    if(method==='thread/fork'){assert.equal(observe,true);assert.equal(p.threadId,'saved-actor');threadId='forked-actor';}
-    else threadId=p.threadId??(p.dynamicTools?'player-':'thread-')+randomUUID();
-    cwd=p.cwd;
-    playerTools=threadId.startsWith('player-');
-    reply({thread:{id:threadId}});turnName=method.split('/')[1];
-  }else if(method==='turn/start'){
-    if(observe){assert.deepEqual(p.environments,[]);assert.equal(p.permissions,'world-observer');}
-    const probe=p.input[0].text.match(/^assert settings (\S+) (\S+)$/);
-    if(probe){assert.equal(p.model,probe[1]);assert.equal(p.effort,probe[2]);}
-    reply({turn:{id:'turn'}});
-    streamFixture=p.input[0].text==='Show the answer as it arrives';
-    if(p.input[0].text==='retry then stop'){
-      send({method:'error',params:{threadId,turnId:'turn',willRetry:true,error:{message:'Network retry'}}});
-      setTimeout(()=>send({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'interrupted'}}}),70);
-      return;
-    }
-    if(p.input[0].text==='terminal failure'){
-      send({method:'error',params:{threadId,turnId:'turn',willRetry:false,error:{message:'Model unavailable'}}});
-      return;
-    }
-    if(!observe&&fs.existsSync(path.join(cwd,'exchange','request.json'))){
-      const exchange=path.join(cwd,'exchange');
-      const {request}=JSON.parse(fs.readFileSync(path.join(exchange,'request.json')));
-      const isContinuing=p.input[0].text.startsWith('Continue');
-      let worldResult={status:'done',text:`${turnName}|${threadId}`};
-      if(request.action==='Ask the keeper'&&!isContinuing){
-        fs.mkdirSync(path.join(cwd,'actors','keeper'),{recursive:true});
-        fs.writeFileSync(path.join(cwd,'actors','keeper','index.md'),'Archivist and keeper');
-        worldResult={status:'actors',calls:[{actor:'keeper',stimulus:'What did you see?'}]};
+const observer = process.argv.includes('features.shell_tool=false');
+const turnId = 'turn';
+const toolCallId = 'tool';
+const models = [
+  {
+    model: 'fixture-default',
+    displayName: 'Default fixture',
+    isDefault: true,
+    defaultReasoningEffort: 'medium',
+    supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+  },
+  {
+    model: 'fixture-alternate',
+    displayName: 'Alternate fixture',
+    supportedReasoningEfforts: [{ reasoningEffort: 'xhigh' }],
+  },
+];
+
+let thread;
+let pendingTool;
+
+function send(message) {
+  console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+}
+
+function notify(method, params) {
+  send({ method, params: { threadId: thread.id, turnId, ...params } });
+}
+
+function assertThreadOptions(method, params) {
+  const { config } = params;
+  assert.equal(params.approvalPolicy, 'never');
+  assert.equal(config.mcp_servers.foreign.enabled, false);
+  assert.equal(config.include_environment_context_time, false);
+  assert.equal(config.features.current_time_reminder, false);
+  assert.deepEqual(config.features.code_mode.excluded_tool_namespaces, ['custom', 'clock']);
+  assert.deepEqual(config.features.code_mode.direct_only_tool_namespaces, ['another']);
+  assert.equal(config.web_search, 'disabled');
+  assert.equal(config.features.apps, false);
+
+  if (observer) {
+    assert.equal(params.permissions, 'world-observer');
+    assert.equal(config.permissions['world-observer'].filesystem[':root'], 'deny');
+    assert.equal(config.features.shell_tool, false);
+    if (method === 'thread/start') {
+      assert.deepEqual(params.environments, []);
+      if (params.dynamicTools) {
+        assert.deepEqual(
+          params.dynamicTools.map(({ name }) => name),
+          ['search', 'open', 'interact'],
+        );
       }
-      if(isContinuing){
-        assert.ok(fs.existsSync(path.join(exchange,'actor-results.json')));
-        assert.equal(turnName,'resume');
-      }
-      if(request.action==='Try without publishing'){
-        fs.writeFileSync(path.join(cwd,'world','uncommitted.md'),'Do not commit this file');
-        worldResult={status:'blocked',text:'The door is locked'};
-      }
-      if(request.action==='Inspect the world'){
-        assert.equal(fs.existsSync(path.join(cwd,'world','uncommitted.md')),false);
-        assert.equal(fs.existsSync(path.join(exchange,'actor-results.json')),false);
-      }
-      fs.writeFileSync(path.join(exchange,'result.json'),JSON.stringify(worldResult));
     }
-    if(playerTools){
-      dynamicToolPending=true;send({method:'item/tool/call',id:'tool',params:{threadId,turnId:'turn',tool:'search',arguments:{query:'harbour'}}});
-    }else finish();
-  }else if(id==='tool'&&dynamicToolPending){
-    assert.equal(result.success,true);assert.deepEqual(JSON.parse(result.contentItems[0].text),{hits:1});finish();
-  }
-});
-function finish(){
-  if(streamFixture){
-    const note=(method,params)=>send({method,params:{threadId,turnId:'turn',...params}});
-    note('item/agentMessage/delta',{itemId:'unclassified',delta:'Not public'});
-    note('item/started',{item:{id:'comment',type:'agentMessage',phase:'commentary',text:''}});
-    note('item/agentMessage/delta',{itemId:'comment',delta:'Not the answer'});
-    note('item/started',{item:{id:'answer',type:'agentMessage',phase:'final_answer',text:''}});
-    note('item/agentMessage/delta',{itemId:'answer',delta:'Superseded'});
-    note('error',{willRetry:true});
-    note('item/agentMessage/delta',{itemId:'answer',delta:'Late from old answer'});
-    note('item/started',{item:{id:'retry',type:'agentMessage',phase:'final_answer',text:''}});
-    note('item/agentMessage/delta',{itemId:'retry',delta:'First'});
-    note('item/agentMessage/delta',{itemId:'comment',delta:'Still not the answer'});
-    note('item/agentMessage/delta',{itemId:'retry',delta:' and second'});
-    note('item/completed',{item:{id:'retry',type:'agentMessage',phase:'final_answer',text:'First and second'}});
-    note('turn/completed',{turn:{id:'turn',status:'completed'}});
     return;
   }
-  send({method:'item/completed',params:{threadId,item:{type:'agentMessage',phase:'final_answer',text:turnName}}});
-  send({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'completed'}}});
+
+  assert.equal(params.sandbox, 'workspace-write');
+  if (method === 'thread/start') {
+    assert.equal(params.ephemeral, false);
+  }
+  if (!fs.existsSync(path.join(params.cwd, 'exchange', 'request.json'))) {
+    fs.writeFileSync(path.join(params.cwd, 'result.txt'), 'written');
+  }
 }
+
+function openThread(method, params, id) {
+  assertThreadOptions(method, params);
+
+  if (params.threadId === 'gone') {
+    send({ id, error: { message: 'thread not found' } });
+    return;
+  }
+
+  let nextId = params.threadId;
+  if (method === 'thread/fork') {
+    assert.equal(observer, true);
+    assert.equal(params.threadId, 'saved-actor');
+    nextId = 'forked-actor';
+  } else if (nextId == null) {
+    const prefix = params.dynamicTools ? 'player-' : 'thread-';
+    nextId = prefix + randomUUID();
+  }
+
+  thread = { id: nextId, cwd: params.cwd, operation: method.split('/')[1] };
+  send({ id, result: { thread: { id: nextId } } });
+}
+
+function worldResult(request, prompt, exchange) {
+  const continuing = prompt.startsWith('Continue');
+
+  if (continuing) {
+    assert.ok(fs.existsSync(path.join(exchange, 'actor-results.json')));
+    assert.equal(thread.operation, 'resume');
+  }
+
+  switch (request.action) {
+    case 'Ask the keeper':
+      if (!continuing) {
+        const actor = path.join(thread.cwd, 'actors', 'keeper');
+        fs.mkdirSync(actor, { recursive: true });
+        fs.writeFileSync(path.join(actor, 'index.md'), 'Archivist and keeper');
+        return { status: 'actors', calls: [{ actor: 'keeper', stimulus: 'What did you see?' }] };
+      }
+      break;
+    case 'Try without publishing':
+      fs.writeFileSync(path.join(thread.cwd, 'world', 'uncommitted.md'), 'Do not commit this file');
+      return { status: 'blocked', text: 'The door is locked' };
+    case 'Inspect the world':
+      assert.equal(fs.existsSync(path.join(thread.cwd, 'world', 'uncommitted.md')), false);
+      assert.equal(fs.existsSync(path.join(exchange, 'actor-results.json')), false);
+      break;
+  }
+
+  return { status: 'done', text: thread.operation + '|' + thread.id };
+}
+
+function runMaster(prompt) {
+  const exchange = path.join(thread.cwd, 'exchange');
+  const requestFile = path.join(exchange, 'request.json');
+  if (!fs.existsSync(requestFile)) {
+    return;
+  }
+
+  const { request } = JSON.parse(fs.readFileSync(requestFile));
+  fs.writeFileSync(
+    path.join(exchange, 'result.json'),
+    JSON.stringify(worldResult(request, prompt, exchange)),
+  );
+}
+
+function startTurn(params, reply) {
+  if (observer) {
+    assert.deepEqual(params.environments, []);
+    assert.equal(params.permissions, 'world-observer');
+  }
+
+  const prompt = params.input[0].text;
+  const modelOverride = prompt.match(/^assert settings (\S+) (\S+)$/);
+  if (modelOverride) {
+    assert.equal(params.model, modelOverride[1]);
+    assert.equal(params.effort, modelOverride[2]);
+  }
+
+  reply({ turn: { id: turnId } });
+
+  if (prompt === 'retry then stop') {
+    notify('error', { willRetry: true, error: { message: 'Network retry' } });
+    completeTurn('interrupted');
+    return;
+  }
+
+  if (prompt === 'terminal failure') {
+    notify('error', { willRetry: false, error: { message: 'Model unavailable' } });
+    return;
+  }
+
+  if (!observer) {
+    runMaster(prompt);
+  }
+
+  if (thread.id.startsWith('player-')) {
+    pendingTool = { prompt };
+    send({
+      method: 'item/tool/call',
+      id: toolCallId,
+      params: { threadId: thread.id, turnId, tool: 'search', arguments: { query: 'harbour' } },
+    });
+    return;
+  }
+
+  finishTurn(prompt);
+}
+
+function messageItem(id, phase, text = '') {
+  return { id, type: 'agentMessage', phase, text };
+}
+
+function streamAnswer() {
+  const delta = (itemId, text) => notify('item/agentMessage/delta', { itemId, delta: text });
+
+  delta('unclassified', 'Not public');
+  notify('item/started', { item: messageItem('comment', 'commentary') });
+  delta('comment', 'Not the answer');
+
+  notify('item/started', { item: messageItem('answer', 'final_answer') });
+  delta('answer', 'Superseded');
+  notify('error', { willRetry: true });
+  delta('answer', 'Late from old answer');
+
+  notify('item/started', { item: messageItem('retry', 'final_answer') });
+  delta('retry', 'First');
+  delta('comment', 'Still not the answer');
+  delta('retry', ' and second');
+  notify('item/completed', { item: messageItem('retry', 'final_answer', 'First and second') });
+}
+
+function completeTurn(status) {
+  notify('turn/completed', { turn: { id: turnId, status } });
+}
+
+function finishTurn(prompt) {
+  if (prompt === 'Show the answer as it arrives') {
+    streamAnswer();
+  } else {
+    notify('item/completed', { item: messageItem(undefined, 'final_answer', thread.operation) });
+  }
+  completeTurn('completed');
+}
+
+function receive({ id, method, params, result }) {
+  const reply = (value) => send({ id, result: value });
+
+  switch (method) {
+    case 'initialize':
+      assert.equal(params.capabilities.experimentalApi, true);
+      reply({});
+      break;
+    case 'account/read':
+      assert.equal(process.env.OPENAI_API_KEY, undefined);
+      reply({ account: { type: 'chatgpt' } });
+      break;
+    case 'config/read':
+      reply({
+        config: {
+          mcp_servers: { foreign: { enabled: true } },
+          features: {
+            code_mode: {
+              excluded_tool_namespaces: ['custom'],
+              direct_only_tool_namespaces: ['clock', 'another'],
+            },
+          },
+        },
+      });
+      break;
+    case 'model/list':
+      reply({ data: models });
+      break;
+    case 'thread/start':
+    case 'thread/resume':
+    case 'thread/fork':
+      openThread(method, params, id);
+      break;
+    case 'turn/start':
+      startTurn(params, reply);
+      break;
+    case undefined:
+      if (id === toolCallId && pendingTool) {
+        assert.equal(result.success, true);
+        assert.deepEqual(JSON.parse(result.contentItems[0].text), { hits: 1 });
+        const { prompt } = pendingTool;
+        pendingTool = undefined;
+        finishTurn(prompt);
+      }
+      break;
+  }
+}
+
+createInterface({ input: process.stdin }).on('line', (line) => receive(JSON.parse(line)));
