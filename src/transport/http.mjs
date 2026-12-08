@@ -16,6 +16,7 @@ import {
 } from '../core/files.mjs';
 import { mcpHttp } from './mcp.mjs';
 import { createJobManager } from './jobs.mjs';
+import { examples } from '../core/examples.mjs';
 
 const web = fileURLToPath(new URL('../../web/', import.meta.url));
 const staticFiles = {
@@ -29,6 +30,9 @@ const staticFiles = {
       '/' + name + '.js',
       [name + '.js', 'text/javascript; charset=utf-8'],
     ]),
+  ),
+  ...Object.fromEntries(
+    examples.map(({ id }) => [`/examples/${id}.webp`, [`examples/${id}.webp`, 'image/webp']]),
   ),
 };
 
@@ -255,6 +259,9 @@ export async function launchHttp({
     }
     if (resource === 'runner' && method === 'GET') {
       return json(res, 200, await runner.inspect());
+    }
+    if (resource === 'examples' && !worldId && method === 'GET') {
+      return json(res, 200, examples.map(({ id, title, summary }) => ({ id, title, summary })));
     }
     if (resource === 'jobs' && worldId) {
       if (method === 'GET') {

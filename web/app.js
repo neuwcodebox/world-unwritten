@@ -317,15 +317,40 @@ function showWorlds() {
 }
 
 let creating = false;
+let examples = [];
+
+function showExamples() {
+  el('example-list').replaceChildren(
+    ...examples.map(({ id, title, summary }) => {
+      const card = button('', () => makeWorld({ example: id }), 'example-card');
+      card.disabled = creating;
+      const image = document.createElement('img');
+      image.src = '/examples/' + id + '.webp';
+      image.alt = '';
+      const copy = text('span', '', 'example-copy');
+      const heading = text('span', '', 'example-title');
+      heading.append(text('strong', t(title)), icon('arrow'));
+      copy.append(heading, text('small', t(summary)));
+      card.append(image, copy);
+      return card;
+    }),
+  );
+  el('examples').hidden = !examples.length;
+}
+
+function setCreating(value) {
+  creating = value;
+  el('create-world').querySelector('button[type="submit"]').disabled = value;
+  for (const card of el('example-list').children) {
+    card.disabled = value;
+  }
+}
 
 async function makeWorld(data) {
   if (creating) {
     return;
   }
-  creating = true;
-  el('sample').disabled = true;
-  const submit = el('create-world').querySelector('button[type="submit"]');
-  submit.disabled = true;
+  setCreating(true);
   el('setup-error').textContent = '';
   el('create-error').textContent = '';
   try {
@@ -335,9 +360,7 @@ async function makeWorld(data) {
     }
     location.assign(workspaceUrl(world.id));
   } finally {
-    creating = false;
-    el('sample').disabled = false;
-    submit.disabled = false;
+    setCreating(false);
   }
 }
 
@@ -616,7 +639,6 @@ async function invoke(tool, input) {
 el('create-world').onsubmit = pipe((e) =>
   makeWorld(Object.fromEntries(new FormData(e.currentTarget))),
 );
-el('sample').onclick = pipe(() => makeWorld({ example: true }));
 let sessionRows = [];
 let sessionListRead = 0;
 let creatingSession = false;
@@ -738,6 +760,7 @@ el('language').onchange = pipe(async (e) => {
   setLocale(e.target.value);
   localize();
   showWorlds();
+  showExamples();
   paintMode();
   if (state.jobView) {
     showJob(state.jobView);
@@ -829,9 +852,13 @@ async function initialize() {
     : savedWorld(world);
   if (!worldListView && state.worlds.some((w) => w.id === world)) {
     await selectWorld(world, saved);
-  } else if (worldListView) {
+    return;
+  }
+  if (worldListView) {
     (el('world-list').querySelector('a') ?? el('open-create')).focus();
   }
+  examples = await api('/api/examples');
+  showExamples();
 }
 
 await pipe(initialize)();

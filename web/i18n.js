@@ -7,8 +7,23 @@ const ko = {
   'World settings': '세계 설정',
   Worlds: '세계',
   'New world': '새 세계',
-  'Second Korean War · First morning': '제2차 한국전쟁 · 개전 첫날 아침',
-  'Try an example world': '예제 세계 열기',
+  'Example worlds': '예제 세계',
+  'Choose a fictional starting point to start a new world.': '가상의 출발점을 골라 새 세계를 시작하세요.',
+  'Second Korean War': '제2차 한국전쟁',
+  'War breaks out before dawn on the Korean Peninsula. It is the first morning.':
+    '동트기 전 한반도에서 전쟁이 다시 일어났습니다. 개전 첫날 아침입니다.',
+  'GPT-8 Launch': 'GPT-8 출시',
+  'GPT-8 goes live. Early demos and conflicting reports spread within minutes.':
+    'GPT-8 공개 직후, 시연 영상과 서로 엇갈리는 사용기가 빠르게 퍼집니다.',
+  'First Contact': '첫 접촉',
+  'An unidentified craft appears offshore. Videos spread before anyone can explain it.':
+    '대도시 앞바다에 정체불명의 비행체가 나타나고, 목격 영상이 퍼지기 시작합니다.',
+  'Silence from the Moon': '달 기지 통신 두절',
+  'The first lunar settlement goes quiet. Its public feed has just cut out.':
+    '달 최초의 정착지에서 생중계가 끊기고, 지구와의 교신도 멈춥니다.',
+  'The Train to a Parallel Seoul': '평행세계로 가는 지하철',
+  'A Seoul subway train stops in another version of the city. Passengers share footage.':
+    '서울 지하철이 또 다른 서울에 멈춰 섭니다. 승객들이 찍은 영상이 올라오기 시작합니다.',
   'World workspace': '세계 작업 공간',
   Identity: '신원',
   Session: '세션',

@@ -16,24 +16,48 @@ import { jobReceipts, jobStatus, report } from '../src/transport/jobs.mjs';
 import { createRuntimeFixture, fixtureRecord } from './fixtures/harbour.mjs';
 import { requestOwner, requestOwnerJson, waitForJob } from './fixtures/http.mjs';
 
-test('the default example starts on the first morning with its records still unwritten', async (t) => {
+test('each example opens with its own starting point and unwritten records', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'world-unwritten-example-'));
   t.after(() => fs.rm(root, { force: true, recursive: true }));
   const library = new Library(root, null, { lexicalOnly: true });
   const app = await launchHttp({ library });
   t.after(() => app.close());
-  const home = await fetch(app.origin).then((r) => r.text());
-  assert.match(home, /<small>Second Korean War · First morning<\/small>/);
-  const response = await requestOwner(app, '/api/worlds', { example: true });
-  assert.equal(response.status, 201);
-  const { id, title, head } = await response.json();
-  assert.equal(title, 'Second Korean War');
-  const definition = await requestOwnerJson(app, '/api/worlds/' + id + '/definition');
-  assert.match(definition.seed, /Korean Peninsula before dawn/);
-  assert.match(definition.seed, /morning of the first day of the war/);
-  const world = await library.get(id);
-  assert.deepEqual(await world.load(head), []);
-  assert.deepEqual(await world.access.roles(), []);
+  const starters = new Map([
+    ['second-korean-war', /Korean Peninsula before dawn.*morning of the first day of the war/s],
+    ['gpt-8-launch', /first hour after release/],
+    ['first-contact', /unidentified craft has appeared off the coast/],
+    ['lunar-blackout', /first reports of the outage appear on Earth/],
+    ['parallel-seoul', /passengers begin posting footage from the platform/],
+  ]);
+  const examples = await requestOwnerJson(app, '/api/examples');
+  assert.deepEqual(
+    examples.map(({ id }) => id),
+    [...starters.keys()],
+  );
+  const invalid = await requestOwner(app, '/api/worlds', { example: 'missing-example' });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(await requestOwnerJson(app, '/api/worlds'), []);
+
+  for (const example of examples) {
+    const cover = await fetch(`${app.origin}/examples/${example.id}.webp`);
+    assert.equal(cover.status, 200);
+    assert.equal(cover.headers.get('content-type'), 'image/webp');
+    await cover.arrayBuffer();
+    const response = await requestOwner(app, '/api/worlds', { example: example.id });
+    assert.equal(response.status, 201);
+    const { id, title, head, template } = await response.json();
+    assert.equal(title, example.title);
+    assert.equal(template, example.id);
+    const definition = await requestOwnerJson(app, '/api/worlds/' + id + '/definition');
+    assert.match(definition.seed, starters.get(example.id));
+    const world = await library.get(id);
+    assert.deepEqual(await world.load(head), []);
+    assert.deepEqual(await world.access.roles(), []);
+  }
+
+  const previousDefault = await requestOwnerJson(app, '/api/worlds', { example: true });
+  assert.equal(previousDefault.template, 'second-korean-war');
+  assert.equal(previousDefault.title, 'Second Korean War');
 });
 
 test('loopback interface, human-controlled assistant actions, and a real MCP client', async (t) => {

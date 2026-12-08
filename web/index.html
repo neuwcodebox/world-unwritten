@@ -114,20 +114,11 @@
         </div>
         <p id="setup-error" class="error" role="alert"></p>
         <div id="world-list" class="navigation-list"></div>
-        <button id="sample" type="button" class="sample">
-          <span class="sample-image" aria-hidden="true">
-            <svg viewBox="0 0 140 64">
-              <path
-                d="M0 58 31 43 52 50 94 33 140 48M0 51 31 36 52 44 94 25 140 40M0 43 31 28 52 36 94 17 140 31M94 17V6M97 9l20 5M91 9l-18 5"
-              />
-            </svg>
-          </span>
-          <span class="sample-copy">
-            <strong>Try an example world</strong>
-            <small>Second Korean War · First morning</small>
-          </span>
-          <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
-        </button>
+        <section id="examples" class="example-worlds" aria-labelledby="examples-heading" hidden>
+          <h2 id="examples-heading">Example worlds</h2>
+          <p>Choose a fictional starting point to start a new world.</p>
+          <div id="example-list" class="example-grid"></div>
+        </section>
       </section>
       <section id="workspace" hidden class="workspace" aria-label="World workspace">
         <aside class="rail">

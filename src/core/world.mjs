@@ -29,6 +29,7 @@ import {
 import { WorldAccess } from './access.mjs';
 import { runSteward } from './steward.mjs';
 import { SearchReviews } from './search-review.mjs';
+import { examples } from './examples.mjs';
 
 function toolContext(args) {
   if (args.context === undefined) {
@@ -50,12 +51,6 @@ const slug = (text) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 45);
-const exampleTitle = 'Second Korean War';
-const exampleSeed =
-  '# ' +
-  exampleTitle +
-  '\n\nIn this fictional world, war broke out again on ' +
-  'the Korean Peninsula before dawn. The world starts on the morning of the first day of the war.\n';
 const defaultPolicy =
   '# Generation policy\n\nBuild out this world as people explore it. ' +
   'Decide relevant details that the seed and prior records leave open, then make them available ' +
@@ -156,17 +151,19 @@ export class Library {
   }
 
   async create({ title, seed, policy, example = false, model }) {
-    if (example && title === undefined) {
-      title = exampleTitle;
+    const exampleId = example === true ? 'second-korean-war' : example;
+    const preset = examples.find(({ id }) => id === exampleId);
+    check(example === false || preset, 'INVALID_WORLD', 'Choose an available example world.');
+    if (preset) {
+      title = title === undefined ? preset.title : title;
+      seed = `# ${preset.title}\n\n${preset.seed}`;
     }
     check(
       typeof title === 'string' && title.trim() && title.length <= 100,
       'INVALID_WORLD',
       'A world title of up to 100 characters is required.',
     );
-    if (!example) {
-      check(typeof seed === 'string' && seed.trim(), 'INVALID_WORLD', 'Seed text is required.');
-    }
+    check(typeof seed === 'string' && seed.trim(), 'INVALID_WORLD', 'Seed text is required.');
     check(
       policy === undefined || typeof policy === 'string',
       'INVALID_WORLD',
@@ -191,7 +188,7 @@ export class Library {
         path.join(template, 'master-instructions.md'),
         path.join(initial, 'AGENTS.md'),
       );
-      await atomic(path.join(initial, 'seed.md'), example ? exampleSeed : seed.trim() + '\n');
+      await atomic(path.join(initial, 'seed.md'), seed.trim() + '\n');
       await atomic(path.join(initial, 'policy.md'), policy?.trim() || defaultPolicy);
       await atomic(
         path.join(initial, 'world', 'index.md'),
@@ -206,7 +203,7 @@ export class Library {
         title: title.trim(),
         head,
         model: model ?? null,
-        ...(example ? { template: 'second-korean-war' } : {}),
+        ...(preset ? { template: preset.id } : {}),
       });
       await writeJson(path.join(base, 'auth.json'), {
         roles: [],
