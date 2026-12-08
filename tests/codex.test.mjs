@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { CodexRunner } from '../src/runner/codex.mjs';
+import { Library } from '../src/core/world.mjs';
 
 test('Codex connector checks sign-in, registers private world tools and resumes the same session',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-rpc-'));
@@ -54,7 +55,7 @@ test('role model and reasoning overrides reach a resumed turn and clearing them 
   assert.equal(await r.player({...s,model:'fixture-alternate',effort:'xhigh',prompt:'assert settings fixture-alternate xhigh'}),'start');
   assert.equal(await r.player({...s,model:'fixture-alternate',effort:'low',prompt:'assert settings fixture-alternate low'}),'resume');
   assert.equal(await r.player({...s,prompt:'assert settings fixture-default medium'}),'resume');
-  assert.equal(await r.master({...s,model:'fixture-other',effort:'high',prompt:'assert settings fixture-other high'}),'start');
+  assert.equal(await r.master({...s,key:'master-role-aware',model:'fixture-other',effort:'high',prompt:'assert settings fixture-other high'}),'start');
 });
 
 test('new actor work forks the committed conversation and subsequent work resumes only its staged fork',async t=>{
@@ -78,6 +79,7 @@ test('provider retry, confirmed interruption, and terminal failure are different
   await assert.rejects(r.master({key:'status',cwd:root,prompt:'retry then stop',announce:e=>phases.push(e.phase)}),{code:'RUNNER_STOPPED'});
   assert.ok(phases.includes('retrying'));
   await assert.rejects(r.master({key:'status',cwd:root,prompt:'terminal failure'}),{code:'RUNNER_TURN',message:'Model unavailable'});
+  assert.equal(await r.master({key:'status',cwd:root,prompt:'Next request'}),'resume');
 });
 
 test('a missing saved conversation does not silently start a different conversation',async t=>{
@@ -105,4 +107,32 @@ test('Windows launcher locates the installed npm-native CLI without executing th
   await fs.writeFile(path.join(platformPkg,'package.json'),'{"name":"@openai/codex-win32-x64"}');
   assert.deepEqual(await codexCommand('codex',['test arg'],options),{command:native,args:['test arg']});
   assert.deepEqual(await codexCommand('codex',['plain'],{platform:'linux'}),{command:'codex',args:['plain']});
+});
+
+test('one master conversation spans actor replies, separate player sessions and restart, but not different worlds',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'ww-master-continuity-'));
+  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  const engine=()=>new CodexRunner(path.join(root,'.runtime'),{
+    binary:process.execPath,args:[fileURLToPath(new URL('../fixtures/mock-codex.mjs',import.meta.url))],
+  });
+  const first=engine(),second=engine();
+  t.after(()=>{first.close();second.close();});
+  const lib=await new Library(root,first,{lexicalOnly:true}).init();
+  const world=await lib.create({title:'First world',seed:'The city has an archive.'});
+  const {id}=await world.meta();
+  const a=await world.newSession('visitor'), b=await world.newSession('visitor');
+  const act=(w,sid,action)=>w.invoke('visitor',sid,'interact',{action});
+  const initial=await act(world,a,'Walk to the archive');
+  assert.match(initial.text,/^start\|/);
+  const [,thread]=initial.text.split('|');
+  assert.equal((await act(world,a,'Ask the keeper')).text,'resume|'+thread);
+  assert.equal((await act(world,b,'Try without publishing')).status,'blocked');
+  first.close();
+
+  const reopened=await new Library(root,second,{lexicalOnly:true}).init();
+  assert.equal((await act(await reopened.get(id),b,'Inspect the world')).text,'resume|'+thread);
+  const secondWorld=await reopened.create({title:'Second world',seed:'The moon has an archive.'});
+  const separate=await act(secondWorld,await secondWorld.newSession('visitor'),'Walk to the archive');
+  assert.match(separate.text,/^start\|/);
+  assert.notEqual(separate.text.split('|')[1],thread);
 });

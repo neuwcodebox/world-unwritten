@@ -54,11 +54,11 @@ export class CodexRunner {
   }
   saved(key){return path.join(this.state,'threads',digest(key)+'.json');}
   async reset(key){await fs.rm(this.saved(key),{force:true});}
-  master(o){return this.run({...o,role:'master',persist:false});}
-  actor(o){return this.run({...o,role:'actor',persist:true});}
-  player(o){return this.run({...o,role:'player',persist:true});}
+  master(o){return this.run({...o,role:'master'});}
+  actor(o){return this.run({...o,role:'actor'});}
+  player(o){return this.run({...o,role:'player'});}
   close(){for(const p of this.active)p.close();}
-  async run({role,key,cwd,model,effort,prompt,signal,persist,transaction,onTool,announce=()=>{}}){
+  async run({role,key,cwd,model,effort,prompt,signal,transaction,onTool,announce=()=>{}}){
     signal?.throwIfAborted();
     announce({phase:'starting',role});
     const rpc=await this.connection(role);
@@ -77,15 +77,15 @@ export class CodexRunner {
       const view=await rpc.call('config/read',{cwd,includeLayers:false});
       const disabled=Object.fromEntries(Object.keys(view?.config?.mcp_servers??{}).map(n=>[n,{enabled:false}]));
       const profile={
+        include_environment_context_time:false,
         ...(role==='master'?{web_search:'disabled',features:{apps:false,plugins:false},mcp_servers:disabled}:{...CLEAN,mcp_servers:disabled}),
         ...(role!=='master'?{default_permissions:'world-observer',permissions:{'world-observer':{filesystem:{':root':'deny',':minimal':'read',':workspace_roots':'read'}}}}:{}),
       };
       const identity=role==='player'?
-        'You are the user’s research and communications assistant. Use the available records; distinguish evidence from guesses. Do not perform actions unless directed. Relay a direct action faithfully. Do not claim to have access you do not have.':
+        'You are the user’s research and communications assistant. Use the available records; distinguish evidence from guesses. Do not perform actions unless directed. Relay a direct action faithfully. Do not claim to have access you do not have. When asked about the current date in your research, use the records; do not infer it from a computer clock or invent an exact date.':
         role==='actor'?'Speak and decide from your own standpoint. You receive only your own record and observations. Respond with your intended action or words.':
         'You maintain the current world workspace. Follow its AGENTS.md. Use shell in this workspace and write the response file as requested.';
-      const persisted=persist&&!transaction?.thread&&!transaction?.base?await readJson(this.saved(key),null):null;
-      const previous=transaction?.thread??transaction?.base??persisted;
+      const previous=transaction?(transaction.thread??transaction.base):await readJson(this.saved(key),null);
       const base=view?.config??{};
       // A resumed Codex thread can retain its previous model/effort. Resolve
       // the Codex defaults explicitly when removing a saved override.
@@ -94,22 +94,21 @@ export class CodexRunner {
       const runModel=model??base.model??known.find(m=>m.isDefault)?.model;
       const baseEffort=(!model||model===base.model)?base.model_reasoning_effort:null;
       const runEffort=effort??baseEffort??known.find(m=>m.model===runModel)?.defaultEffort;
-      const settings={cwd:path.resolve(cwd),approvalPolicy:'never',config:profile,developerInstructions:identity,...(runModel?{model:runModel}:{})};
+      const settings={cwd:path.resolve(cwd),approvalPolicy:'never',config:profile,developerInstructions:identity,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer'}),...(runModel?{model:runModel}:{})};
       // A resumed thread keeps its dynamic tool registrations. Verify identity via the caller's current handler.
       let response;
       if(previous?.threadId){
         const fork=transaction&&!transaction.thread;
-        try{response=await rpc.call(fork?'thread/fork':'thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(fork?{ephemeral:false,deferGoalContinuation:true}:{}),...(role!=='master'?{permissions:'world-observer'}:{})},null);}
+        try{response=await rpc.call(fork?'thread/fork':'thread/resume',{...settings,threadId:previous.threadId,excludeTurns:true,...(fork?{ephemeral:false,deferGoalContinuation:true}:{})},null);}
         catch(e){
           if(e.code==='RUNNER_RPC'&&/not found|no rollout|not persisted|unknown thread/i.test(e.message))
             throw new Fault('SESSION_UNAVAILABLE','Codex could not reopen the saved conversation. No replacement conversation was started.',409);
           throw e;
         }
       }
-      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:!persist,...(role==='master'?{sandbox:'workspace-write'}:{permissions:'world-observer',environments:[]}),...(role==='player'?{dynamicTools:dynamicTools}:{} )},null);
+      if(!response)response=await rpc.call('thread/start',{...settings,ephemeral:false,...(role==='master'?{}:{environments:[]}),...(role==='player'?{dynamicTools:dynamicTools}:{} )},null);
       threadId=response.thread.id;didOpen=true;
       const state={threadId,overrides:{model:model??null,effort:effort??null}};
-      if(persist&&!transaction)await writeJson(this.saved(key),state);
       rpc.handler=async params=>{
         if(params.threadId!==threadId||role!=='player'||!dynamicTools.some(x=>x.name===params.tool)||!onTool)return {success:false,contentItems:[{type:'inputText',text:'Tool is unavailable in this session.'}]};
         try{const result=await onTool(params.tool,params.arguments,work.signal);return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]};}
@@ -140,12 +139,13 @@ export class CodexRunner {
         ...(runModel?{model:runModel}:{}),...(runEffort?{effort:runEffort}:{}),
         ...(role!=='master'?{environments:[],permissions:'world-observer'}:{})},null);
       turnId=started.turn.id;
+      if(!transaction)await writeJson(this.saved(key),state);
       const finished=await completion;
       if(finished.status==='interrupted')throw new Fault('RUNNER_STOPPED','Codex reported that the turn stopped.',502);
       if(finished.status!=='completed')throw new Fault('RUNNER_TURN',String(finished.error?.message??'Codex stopped before completing the turn.').slice(0,260),502);
       if(transaction)transaction.thread=state;
       return finalText;
-    }catch(e){if(!transaction&&persist&&didOpen&&role==='actor'&&!ended)await this.reset(key);throw e;}
+    }catch(e){if(!transaction&&didOpen&&role==='actor'&&!ended)await this.reset(key);throw e;}
     finally{work.abort(new Fault('CANCELLED','The owning Codex turn stopped.',499));signal?.removeEventListener('abort',cancel);rpc.close();this.active.delete(rpc);}
   }
 }

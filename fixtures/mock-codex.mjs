@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const send=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o}));
 const observe=process.argv.includes('features.shell_tool=false');
-let turnName, dynamicToolPending, threadId='thread', playerTools=false;
+let turnName, dynamicToolPending, threadId, playerTools=false, cwd;
 createInterface({input:process.stdin}).on('line',s=>{
   const {id,method,params:p,result}=JSON.parse(s);
   const reply=result=>send({id,result});
@@ -19,6 +20,7 @@ createInterface({input:process.stdin}).on('line',s=>{
     reply({data:[{model:'fixture-default',displayName:'Default fixture',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'}]},{model:'fixture-alternate',displayName:'Alternate fixture',supportedReasoningEfforts:[{reasoningEffort:'xhigh'}]}]});
   }else if(method==='thread/start'||method==='thread/resume'||method==='thread/fork'){
     assert.equal(p.approvalPolicy,'never');assert.equal(p.config.mcp_servers.foreign.enabled,false);
+    assert.equal(p.config.include_environment_context_time,false);
     assert.equal(p.config.web_search,'disabled');assert.equal(p.config.features.apps,false);
     if(observe){
       assert.equal(p.permissions,'world-observer');
@@ -26,13 +28,15 @@ createInterface({input:process.stdin}).on('line',s=>{
       assert.equal(p.config.features.shell_tool,false);
       if(method==='thread/start'){assert.deepEqual(p.environments,[]); if(p.dynamicTools)assert.deepEqual(p.dynamicTools.map(x=>x.name),['search','open','interact']);}
     }else{
-      assert.equal(p.sandbox,'workspace-write');assert.equal(p.ephemeral,true);
-      fs.writeFileSync(path.join(p.cwd,'result.txt'),'written');
+      assert.equal(p.sandbox,'workspace-write');
+      if(method==='thread/start')assert.equal(p.ephemeral,false);
+      if(!fs.existsSync(path.join(p.cwd,'exchange','request.json')))fs.writeFileSync(path.join(p.cwd,'result.txt'),'written');
     }
     if(p.threadId==='gone'){send({id,error:{message:'thread not found'}});return;}
     if(method==='thread/fork'){assert.equal(observe,true);assert.equal(p.threadId,'saved-actor');threadId='forked-actor';}
-    else threadId=p.threadId??'thread';
-    playerTools=Boolean(p.dynamicTools)||Boolean(p.threadId==='thread'&&observe);
+    else threadId=p.threadId??(p.dynamicTools?'player-':'thread-')+randomUUID();
+    cwd=p.cwd;
+    playerTools=threadId.startsWith('player-');
     reply({thread:{id:threadId}});turnName=method.split('/')[1];
   }else if(method==='turn/start'){
     if(observe){assert.deepEqual(p.environments,[]);assert.equal(p.permissions,'world-observer');}
@@ -47,6 +51,30 @@ createInterface({input:process.stdin}).on('line',s=>{
     if(p.input[0].text==='terminal failure'){
       send({method:'error',params:{threadId,turnId:'turn',willRetry:false,error:{message:'Model unavailable'}}});
       return;
+    }
+    if(!observe&&fs.existsSync(path.join(cwd,'exchange','request.json'))){
+      const exchange=path.join(cwd,'exchange');
+      const {request}=JSON.parse(fs.readFileSync(path.join(exchange,'request.json')));
+      const isContinuing=p.input[0].text.startsWith('Continue');
+      let worldResult={status:'done',text:`${turnName}|${threadId}`};
+      if(request.action==='Ask the keeper'&&!isContinuing){
+        fs.mkdirSync(path.join(cwd,'actors','keeper'),{recursive:true});
+        fs.writeFileSync(path.join(cwd,'actors','keeper','index.md'),'Archivist and keeper');
+        worldResult={status:'actors',calls:[{actor:'keeper',stimulus:'What did you see?'}]};
+      }
+      if(isContinuing){
+        assert.ok(fs.existsSync(path.join(exchange,'actor-results.json')));
+        assert.equal(turnName,'resume');
+      }
+      if(request.action==='Try without publishing'){
+        fs.writeFileSync(path.join(cwd,'world','uncommitted.md'),'Do not commit this file');
+        worldResult={status:'blocked',text:'The door is locked'};
+      }
+      if(request.action==='Inspect the world'){
+        assert.equal(fs.existsSync(path.join(cwd,'world','uncommitted.md')),false);
+        assert.equal(fs.existsSync(path.join(exchange,'actor-results.json')),false);
+      }
+      fs.writeFileSync(path.join(exchange,'result.json'),JSON.stringify(worldResult));
     }
     if(playerTools){
       dynamicToolPending=true;send({method:'item/tool/call',id:'tool',params:{threadId,turnId:'turn',tool:'search',arguments:{query:'harbour'}}});
