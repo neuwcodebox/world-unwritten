@@ -8,6 +8,13 @@ const recordHeader = {
   id: recordId,
   title: z.string().describe('The record title.'),
   source: z.string().describe('Who or what the record comes from.'),
+  site: z.string().optional().describe('The website or publication to search within.'),
+  board: z.string().optional().describe('The board or section within that site.'),
+  navigation: z.strictObject({
+    siteQuery:z.string().describe('Search query to list pages on this site.'),
+    boardQuery:z.string().optional().describe('Search query to list pages in this board.'),
+    yearFilter:z.string().describe('Year range syntax to append to a search query.'),
+  }).optional(),
   date: z.string().describe('The date as shown in the record.'),
   type: z.string().optional().describe('The kind of page, such as an article, forum post or report.'),
   url: z.string().optional().describe('Address in this world. Pass it as id to open; cite with [page title](url). It is not an outside website.'),
@@ -20,13 +27,14 @@ const preview = z.strictObject({
 export const toolDefinitions = {
   search: {
     title: 'Search records',
-    description: 'Find records you can read about a topic, person, place, or event. Start with a specific phrase, such as “north pier ferry departures”. Use open to read a match. If nextCursor is present, use it with the same query for more matches.',
+    description: 'Search this world’s web or browse a site or board. Put site:, board:, or year: filters in query. Use open on a result to read it. Reuse query unchanged with nextCursor for more.',
     inputSchema: z.strictObject({
-      query: nonBlank.describe('The topic, name, or phrase to look for. Repeat it unchanged when requesting another page.'),
+      query: nonBlank.describe('Keywords, optionally with filters: site:"World Meteorological Organization" board:"Observations" year:2050..2054. Without keywords these filters list page titles, newest first. Use * for all indexed pages. A single year is allowed.'),
       cursor: z.string().min(1).max(2048).optional().describe('The nextCursor from your previous search with this query. Omit for the first page.'),
     }),
     outputSchema: z.strictObject({
-      results: z.array(preview).describe('Matching records in relevance order. An empty list means this search found no matches.'),
+      results: z.array(z.union([preview,z.strictObject({title:z.string(),url:recordId})])).describe('Keyword matches in relevance order, or page titles and links in newest-first order when browsing.'),
+      availability: z.enum(['available','not_indexed','absent','unconfirmed']).optional().describe('For scoped searches or browsing: available = visible pages found; not_indexed = no pages indexed yet; absent = the world established there are no such pages; unconfirmed = the search did not establish whether such pages exist. An empty result alone does not establish absence.'),
       nextCursor: z.string().optional().describe('Pass this as cursor to see more matches. Absent on the last page.'),
     }),
     annotations: { openWorldHint: false },
@@ -62,8 +70,9 @@ export const dynamicTools = Object.entries(toolDefinitions).map(([name, { descri
 });
 
 function header(record) {
-  const { id, title, source, date, type, url } = record;
-  return { id, title, source, date, ...(type === undefined ? {} : { type }), ...(url === undefined ? {} : { url }) };
+  const { id, title, source, date, type, url, site, board, navigation } = record;
+  return { id, title, source, date, ...(type === undefined ? {} : { type }), ...(url === undefined ? {} : { url }),
+    ...(site === undefined ? {} : {site}), ...(board === undefined ? {} : {board}), ...(navigation === undefined ? {} : {navigation}) };
 }
 
 function recordPreview(record) {
@@ -107,7 +116,8 @@ export function createToolContract() {
         const { query, cursor } = input;
         const data = await call(name, { query, ...(cursor ? decode(cursor, scope, query) : {}) });
         result = {
-          results: data.results.map(recordPreview),
+          results: data.mode==='browse'?data.results.map(({title,url})=>({title,url})):data.results.map(recordPreview),
+          ...(data.availability?{availability:data.availability}:{}),
           ...(data.nextOffset === undefined ? {} : {
             nextCursor: encode({ query: digest(query), offset: data.nextOffset, revision: data.revision, mode: data.mode }, scope),
           }),

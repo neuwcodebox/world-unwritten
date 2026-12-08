@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { atomic, append, check, digest, Fault, history, historyPage, id, manifest, readJson, withQueue, writeJson } from './files.mjs';
-import { canRead, describe, docsAt, Embedder, hasConfidentTextMatch, hybrid, norm, pageLinks, recordId } from './search.mjs';
+import { canRead, describe, docsAt, Embedder, hasConfidentTextMatch, hybrid, norm, pageLinks, parseSearch, recordId, searchableDocs } from './search.mjs';
 
 import { WorldAccess } from './access.mjs';
 import { runSteward } from './steward.mjs';
@@ -215,21 +215,30 @@ export class World {
           const offset=args?.offset??0;
           check(Number.isSafeInteger(offset)&&offset>=0,'BAD_QUERY','Invalid search offset.');
           check(!args?.revision||args.revision===meta.head,'STALE_SEARCH','Records changed. Start the search again to see the new results.',409);
-          const mode=this.lib.lexicalOnly?'text-only':'hybrid';
+          const {terms,filters}=parseSearch(args?.query);
+          const mode=!terms?'browse':this.lib.lexicalOnly?'text-only':'hybrid';
           check(!offset||!args.mode||args.mode===mode,'STALE_SEARCH','Search mode changed. Start the search again.',409);
-          announce({phase:'working',step:'search',subject:typeof args?.query==='string'?args.query:null});
+          announce({phase:'working',step:'search',subject:terms||filters.board||filters.site||null});
           let out=await this.search(docs,identity,args?.query,{offset,signal});
-          const key=digest(JSON.stringify([meta.head,identity.id,[...identity.roles].sort(),norm(args.query)]));
-          const tried=this.file(`search-attempts/${key}.json`);
-          // Semantic candidates alone do not establish that the requested record exists.
-          const hasTextMatch=hasConfidentTextMatch(docs.filter(d=>canRead(d,identity)),args.query);
-          if(!offset&&!hasTextMatch&&!await readJson(tried,null)&&this.lib.runner){
+          const scoped=Object.keys(filters).length>0;
+          const listing=!terms&&Boolean(filters.site||filters.board);
+          const scopeKey=scoped?JSON.stringify([norm(terms),filters.site?norm(filters.site):null,filters.board?norm(filters.board):null,filters.year??null]):norm(args.query);
+          const attemptFile=rev=>this.file('search-attempts/'+digest(JSON.stringify([rev,identity.id,[...identity.roles].sort(),scopeKey]))+'.json');
+          // A populated listing survives an article being filled in or other world edits.
+          const materialized=listing?attemptFile('listing'):null;
+          let attempt=await readJson(attemptFile(meta.head),null);
+          const visited=materialized&&out.results.length?await readJson(materialized,null):null;
+          const hasTextMatch=terms&&hasConfidentTextMatch(searchableDocs(docs,identity,filters),terms);
+          if(!offset&&(listing||terms&&!hasTextMatch)&&!attempt&&!visited&&this.lib.runner){
             if(!write)return this.queue(()=>this.invoke(identityId,sid,tool,args,{signal,write:true,turn:chatTurn,announce}));
-            const turn=await runSteward(this,meta,identity,sid,{tool,query:args.query},signal,announce);
+            const turn=await runSteward(this,meta,identity,sid,{tool,query:args.query,...(scoped?{scope:{terms,...filters},...(listing?{discover:'listing'}:{})}:{})},signal,announce);
             revision=turn.revision;out=turn.search??out;
-            await writeJson(this.file(`search-attempts/${digest(JSON.stringify([turn.revision,identity.id,[...identity.roles].sort(),norm(args.query)]))}.json`),{at:stamp});
+            attempt={at:stamp,absence:turn.result.availability==='absent'?'confirmed':null};
+            await writeJson(attemptFile(revision),attempt);
+            if(materialized&&out.results.length)await writeJson(materialized,{at:stamp});
           }
-          result={...out,revision};
+          const availability=out.results.length?'available':attempt?.absence==='confirmed'?'absent':attempt?'unconfirmed':'not_indexed';
+          result={...out,revision,...(scoped||!terms?{availability}:{})};
         }
         if(tool==='open'){
           const key=recordId(args?.id);

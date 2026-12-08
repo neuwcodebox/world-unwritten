@@ -79,7 +79,7 @@ test('HTTP and stdio expose the same minimal tool schemas and semantic results',
     assert.equal(next.structuredContent.nextCursor, undefined);
     assert.equal(new Set([...first.structuredContent.results, ...next.structuredContent.results].map(x => x.id)).size, 11);
     const opened = await client.callTool({ name: 'open', arguments: { id: 'harbor-0' } });
-    assert.deepEqual(Object.keys(opened.structuredContent), ['id', 'title', 'source', 'date', 'type', 'url', 'body']);
+    assert.deepEqual(Object.keys(opened.structuredContent), ['id', 'title', 'source', 'site', 'navigation', 'date', 'type', 'url', 'body']);
     assert.equal(opened.structuredContent.url,'world://records/harbor-0');
     const viaUrl=await client.callTool({name:'open',arguments:{id:opened.structuredContent.url}});
     assert.deepEqual(viaUrl.structuredContent,opened.structuredContent);

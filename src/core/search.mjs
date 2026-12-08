@@ -15,7 +15,8 @@ export function parseDoc(raw, filename) {
   let meta;
   try { meta=JSON.parse(match[1]); } catch { throw new Fault('INVALID_CONTENT',`Invalid JSON front matter: ${filename}`); }
   check(id(meta?.id) && id(meta.type) && typeof meta.title==='string' && meta.title.trim() && meta.title.length<=180 && typeof meta.source==='string' && meta.source.trim() && meta.source.length<=240 && typeof meta.date==='string' && meta.date.length<=100 && Array.isArray(meta.access) && meta.access.length && meta.access.every(s=>typeof s==='string' && /^(public|(?:role|identity):[a-z0-9][a-z0-9_-]{0,71})$/.test(s)) && (meta.aliases===undefined || Array.isArray(meta.aliases) && meta.aliases.every(s=>typeof s==='string'&&s.length<=120)) && (meta.status===undefined || ['published','stub'].includes(meta.status)), 'INVALID_CONTENT',`Invalid metadata: ${filename}`);
-  const parsed={id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
+  for(const k of ['site','board'])check(meta[k]===undefined||typeof meta[k]==='string'&&meta[k].trim()&&meta[k].length<=240,'INVALID_CONTENT','Invalid site or board metadata.');
+  const parsed={site:meta.site?.trim(),board:meta.board?.trim(),id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
   if(parsed.status==='published')check(parsed.body,'INVALID_CONTENT',`Empty published document: ${filename}`);
   return parsed;
 }
@@ -61,8 +62,56 @@ export function pageLinks(docs, identity){
 const snippet = body => body.replace(/\s+/g,' ').slice(0,230);
 export const describe = (doc, full=false, linkContent=body=>body) => ({
   id:doc.id,title:doc.title,source:doc.source,date:doc.date,type:doc.type,version:doc.version,url:recordUrl(doc.id),
+  ...(documentSite(doc)?{site:documentSite(doc)}:{}),...(doc.board?{board:doc.board}:{}),
+  ...(full&&documentSite(doc)?{navigation:{siteQuery:'site:'+JSON.stringify(documentSite(doc)),
+    ...(doc.board?{boardQuery:'site:'+JSON.stringify(documentSite(doc))+' board:'+JSON.stringify(doc.board)}:{}),yearFilter:'year:YYYY..YYYY'}}:{}),
   ...(full?{body:linkContent(doc.body)}:{snippet:snippet(linkContent(doc.body,{plain:true}))}),
 });
+
+const scopePattern=/(^|\s)(site|board|year):("(?:[^"\\]|\\.)*"|[^\s]+)(?=\s|$)/gi;
+export function parseSearch(query){
+  check(typeof query==='string'&&query.trim(),'BAD_QUERY','Enter a search query.');
+  const filters={};
+  const terms=query.replace(scopePattern,(_match,separator,type,token)=>{
+    let value=token;
+    if(token.startsWith('"')){
+      try{value=JSON.parse(token);}catch{throw new Fault('BAD_QUERY','Check the search filters.');}
+    }
+    type=type.toLowerCase();
+    check(typeof value==='string'&&value.trim()&&!Object.hasOwn(filters,type),'BAD_QUERY','Check the search filters.');
+    if(type==='year'){
+      const range=value.match(/^(\d{4})?(\.\.)(\d{4})?$/);
+      check(/^\d{4}$/.test(value)||range&&(range[1]||range[3]),'BAD_QUERY','Use a year or a range such as 2050..2054.');
+      if(!range)filters.year={from:Number(value),to:Number(value)};
+      else {
+        const from=range[1]===undefined?null:Number(range[1]),to=range[3]===undefined?null:Number(range[3]);
+        check(from===null||to===null||from<=to,'BAD_QUERY','The start year must be before the end year.');
+        filters.year={from,to};
+      }
+    }else filters[type]=value.trim();
+    return separator;
+  }).trim();
+  // Keep wildcard browsing available to clients with the existing non-empty query contract.
+  return {terms:terms==='*'?'':terms,filters};
+}
+export const documentSite=doc=>doc.site??doc.source;
+function dateParts(date){
+  const m=String(date).match(/^(\d{4})(?=$|[^\p{L}\p{N}]|년)(?:[-./]\s*(\d{1,2})(?:[-./]\s*(\d{1,2}))?|년(?:\s*(\d{1,2})월(?:\s*(\d{1,2})일)?)?)?/u);
+  return m?[Number(m[1]),Number(m[2]??m[4]??0),Number(m[3]??m[5]??0)]:null;
+}
+const chronology=doc=>{
+  const date=dateParts(doc.date);return date?date[0]*10000+date[1]*100+date[2]:-1;
+};
+export function searchableDocs(docs,identity,filters){
+  const {site,board,year}=filters;
+  const matches=(value,expected)=>typeof value==='string'&&norm(value)===norm(expected);
+  return docs.filter(doc=>{
+    if(!canRead(doc,identity)||site&&!matches(documentSite(doc),site)||board&&!matches(doc.board,board))return false;
+    if(!year)return true;
+    const date=dateParts(doc.date);
+    return date!==null&&(year.from===null||date[0]>=year.from)&&(year.to===null||date[0]<=year.to);
+  });
+}
 
 export function hasConfidentTextMatch(docs, query){
   const q=norm(query);
@@ -116,10 +165,16 @@ export class Embedder {
 }
 
 export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnly = false, limit = 8, offset = 0, explain = false, signal}={}) {
-  check(typeof query==='string'&&query.trim().length>0,'BAD_QUERY','Enter a search query.');
+  const {terms,filters}=parseSearch(query);
   signal?.throwIfAborted();
-  const eligible=docs.filter(d=>canRead(d,identity));
-  const a=fullText(eligible,query);
+  const eligible=searchableDocs(docs,identity,filters),linkContent=pageLinks(docs,identity);
+  const summary=Object.keys(filters).length||!terms?{terms,filters}:{};
+  if(!terms){
+    const sorted=eligible.sort((a,b)=>chronology(b)-chronology(a)||ord(a.id,b.id));
+    return {query,...summary,mode:'browse',results:sorted.slice(offset,offset+limit).map(doc=>describe(doc,false,linkContent)),
+      ...(sorted.length>offset+limit?{nextOffset:offset+limit}:{})};
+  }
+  const a=fullText(eligible,terms);
   const ranks=new Map;
   function add(order,key) {
     order.forEach(({doc,score,exact},i)=>{
@@ -148,7 +203,7 @@ export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnl
       if(file)await writeJson(file,v);
       return v;
     };
-    const q=await embeddings('query:'+norm(query),'query: '+norm(query));
+    const q=await embeddings('query:'+norm(terms),'query: '+norm(terms));
     const b=[];
     for(const doc of eligible){
       const v=await embeddings('doc:'+doc.version,'passage: '+[doc.title,...doc.aliases,doc.body].join('\n').slice(0,8000));
@@ -160,8 +215,7 @@ export async function hybrid(docs, identity, query, {embedder, cache, lexicalOnl
   }
   signal?.throwIfAborted();
   const ranked=[...ranks.values()].sort((a,b)=>Number(b.exact)-Number(a.exact)||b.fusion-a.fusion||ord(a.doc.id,b.doc.id));
-  const linkContent=pageLinks(docs,identity);
   const results=ranked.slice(offset,offset+limit).map(r=>({...describe(r.doc,false,linkContent),...(explain?{score:{rankFusion:r.fusion,text:r.text,semantic:r.semantic,exact:r.exact}}:{})}));
-  return {query,mode,results,
+  return {query,...summary,mode,results,
     ...(ranked.length>offset+limit?{nextOffset:offset+limit}:{})};
 }
