@@ -39,7 +39,6 @@ h1,h2,h3{line-height:1.22;overflow-wrap:anywhere}
 #switch-world:hover{background:var(--wash)}
 #switch-world .icon{color:var(--green);inline-size:18px}
 #world-title{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#open-session{padding-inline:.55rem;white-space:nowrap}
 .dialog-actions{display:flex;gap:.25rem;align-items:center}
 .dialog-actions button{white-space:nowrap}
 #session-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr);max-block-size:min(85dvh,685px)}
