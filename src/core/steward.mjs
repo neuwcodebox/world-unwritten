@@ -22,9 +22,12 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
     const requestFile=path.join(exchanges,'request.json');
     const previewCommand=[process.execPath,fileURLToPath(new URL('../cli.mjs',import.meta.url)),'preview',draft,requestFile].map(x=>JSON.stringify(x)).join(' ');
     await writeJson(requestFile,{request,identity,roles,identities,previewCommand,lexicalOnly:world.lib.lexicalOnly,modelCache:path.join(world.lib.root,'.cache')});
-    await fs.copyFile(world.file(`sessions/${sid}/events.jsonl`),path.join(exchanges,'session-history.jsonl')).catch(async e=>{
-      if(e.code!=='ENOENT')throw e;await atomic(path.join(exchanges,'session-history.jsonl'),'');
-    });
+    for(const [source,target] of [['events.jsonl','session-history.jsonl'],['chat.jsonl','session-chat.jsonl']]){
+      await fs.copyFile(world.file(`sessions/${sid}/${source}`),path.join(exchanges,target)).catch(async error=>{
+        if(error.code!=='ENOENT')throw error;
+        await atomic(path.join(exchanges,target),'');
+      });
+    }
     let result, prompt='Handle the new request in exchange/request.json.';
     for(;;){
       signal?.throwIfAborted();

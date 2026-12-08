@@ -477,3 +477,55 @@ test('the owner can list connections by name without exposing any token or diges
   await w.access.revoke('visitor',granted.credential);remove();
   assert.equal(revoked,granted.credential);assert.deepEqual(await w.access.credentials('visitor'),[]);
 });
+
+test('master can read the active conversation including the current user turn without injecting or publishing it', async t=>{
+  const samples=[];
+  const runner={
+    async player({prompt,onTool}){
+      if(prompt.includes('그럼 얼마나 올랐어요?'))await onTool('search',{query:'한국 연안 1993년부터 2053년 누적 상승 폭'});
+      return '기록을 확인했습니다.';
+    },
+    async master({cwd,prompt,key}){
+      const raw=await fs.readFile(path.join(cwd,'exchange/session-chat.jsonl'),'utf8');
+      samples.push({rows:raw.trim()?raw.trim().split('\n').map(line=>JSON.parse(line)):[],prompt,key});
+      await fs.readFile(path.join(cwd,'exchange/session-history.jsonl'),'utf8');
+      await writeJson(path.join(cwd,'exchange/result.json'),{status:'done',text:'',refs:[]});
+    },
+  };
+  const {lib,w,sid}=await harness(t,runner);
+  const other=await w.newSession('visitor');
+  const empty=await w.newSession('visitor');
+  await w.recordChat('visitor',other,{role:'user',text:'Unrelated session marker'});
+  const app=await launchHttp({library:lib,runner});
+  try{
+    const {id:worldId}=await w.meta();
+    const request=(url,body)=>fetch(app.origin+url,{
+      headers:{'x-world-owner':app.owner,'content-type':'application/json'},
+      ...(body?{method:'POST',body:JSON.stringify(body)}:{}),
+    }).then(async r=>{assert.ok(r.ok);return r.json();});
+    const play=async input=>{
+      const {job}=await request('/api/worlds/'+worldId+'/invoke',{sid,identity:'visitor',tool:'chat',input});
+      for(let i=0;i<100;i++){
+        const result=await request('/api/jobs/'+job);
+        if(result.finished){assert.equal(result.phase,'complete');return;}
+        await new Promise(r=>setTimeout(r,10));
+      }
+      assert.fail('Chat did not finish');
+    };
+    const first='한국 연안에서 1993년부터 2053년까지를 비교해 주세요.';
+    await play(first);
+    assert.equal(samples.length,0);
+    await play('그럼 얼마나 올랐어요?');
+    assert.deepEqual(samples[0].rows.map(({role,text})=>[role,text]),[
+      ['user',first],['assistant','기록을 확인했습니다.'],['user','그럼 얼마나 올랐어요?'],
+    ]);
+    assert.doesNotMatch(samples[0].prompt,/1993|얼마나/);
+    await w.invoke('visitor',other,'interact',{action:'Check the harbor again.'});
+    assert.deepEqual(samples[1].rows.map(row=>row.text),['Unrelated session marker']);
+    await w.invoke('visitor',empty,'interact',{action:'Check a different harbor.'});
+    assert.deepEqual(samples[2].rows,[]);
+    assert.equal(new Set(samples.map(x=>x.key)).size,1);
+    await assert.rejects(fs.stat(w.file('revisions/'+(await w.meta()).head+'/exchange/session-chat.jsonl')),{code:'ENOENT'});
+    await assert.rejects(fs.stat(w.file('staging/master')), {code:'ENOENT'});
+  }finally{await app.close();}
+});
