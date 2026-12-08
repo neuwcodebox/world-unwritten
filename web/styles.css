@@ -86,7 +86,8 @@ textarea{resize:vertical}
 .progress-card{inline-size:fit-content;max-inline-size:100%;border:1px solid var(--line);border-radius:13px;border-start-start-radius:4px;background:var(--paper,#fff);padding:.55rem .72rem;color:var(--muted);font-size:.86rem}
 .progress-line{min-block-size:1.6rem;font-weight:600;overflow-wrap:anywhere}
 .work-steps{margin-block-start:.23rem}
-.work-steps summary{cursor:pointer;min-block-size:2.15rem;padding:.5rem 0;line-height:1.25}
+.work-steps summary{display:block;list-style:none;cursor:pointer;min-block-size:2.15rem;padding:.5rem 0;line-height:1.25;text-decoration:underline;text-underline-offset:.2em}
+.work-steps summary::-webkit-details-marker{display:none}
 .work-steps ol{margin:.2rem 0 0 .42rem;padding:.15rem 0 .2rem .6rem;list-style:none;border-inline-start:1px solid var(--line)}
 .work-steps li{padding:.22rem 0;overflow-wrap:anywhere}
 .pending-turn .approval{margin:.65rem 0 0}

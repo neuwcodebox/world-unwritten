@@ -32,6 +32,13 @@ async function lock(root){
 }
 async function main(){
   const args=process.argv.slice(2), sub=args[0]?.startsWith('-')||!args[0]?'start':args.shift();
+  if(sub==='validate'){
+    const [draft]=args;
+    if(!draft||args.length!==1)throw new Fault('ARGS','validate takes one workspace directory.');
+    const docs=await docsAt(draft,await manifest(draft));
+    console.log(JSON.stringify({valid:true,documents:docs.length}));
+    return;
+  }
   if(sub==='preview'){
     const [draft,context,query]=args;
     if(!draft||!context||!query)throw new Fault('ARGS','preview takes workspace, request JSON and query.');

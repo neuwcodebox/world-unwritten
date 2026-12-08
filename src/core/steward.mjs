@@ -20,8 +20,10 @@ export async function runSteward(world,meta,identity,sid,request,signal,announce
     const originalRules=await fs.readFile(rulesFile), runtimeRules=await fs.readFile(path.join(template,'master-instructions.md'));
     await atomic(rulesFile,runtimeRules);
     const requestFile=path.join(exchanges,'request.json');
-    const previewCommand=[process.execPath,fileURLToPath(new URL('../cli.mjs',import.meta.url)),'preview',draft,requestFile].map(x=>JSON.stringify(x)).join(' ');
-    await writeJson(requestFile,{request,identity,roles,identities,previewCommand,lexicalOnly:world.lib.lexicalOnly,modelCache:path.join(world.lib.root,'.cache')});
+    const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
+    const command=(...args)=>[process.execPath,cli,...args].map(x=>JSON.stringify(x)).join(' ');
+    const previewCommand=command('preview',draft,requestFile),validateCommand=command('validate',draft);
+    await writeJson(requestFile,{request,identity,roles,identities,previewCommand,validateCommand,lexicalOnly:world.lib.lexicalOnly,modelCache:path.join(world.lib.root,'.cache')});
     for(const [source,target] of [['events.jsonl','session-history.jsonl'],['chat.jsonl','session-chat.jsonl']]){
       await fs.copyFile(world.file(`sessions/${sid}/${source}`),path.join(exchanges,target)).catch(async error=>{
         if(error.code!=='ENOENT')throw error;

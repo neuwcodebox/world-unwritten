@@ -14,9 +14,20 @@ export function parseDoc(raw, filename) {
   check(match, 'INVALID_CONTENT', `Missing JSON front matter: ${filename}`);
   let meta;
   try { meta=JSON.parse(match[1]); } catch { throw new Fault('INVALID_CONTENT',`Invalid JSON front matter: ${filename}`); }
-  check(id(meta?.id) && id(meta.type) && typeof meta.title==='string' && meta.title.trim() && meta.title.length<=180 && typeof meta.source==='string' && meta.source.trim() && meta.source.length<=240 && typeof meta.date==='string' && meta.date.length<=100 && Array.isArray(meta.access) && meta.access.length && meta.access.every(s=>typeof s==='string' && /^(public|(?:role|identity):[a-z0-9][a-z0-9_-]{0,71})$/.test(s)) && (meta.aliases===undefined || Array.isArray(meta.aliases) && meta.aliases.every(s=>typeof s==='string'&&s.length<=120)) && (meta.status===undefined || ['published','stub'].includes(meta.status)), 'INVALID_CONTENT',`Invalid metadata: ${filename}`);
-  for(const k of ['site','section'])check(meta[k]===undefined||typeof meta[k]==='string'&&meta[k].trim()&&meta[k].length<=240,'INVALID_CONTENT','Invalid site or section metadata.');
-  check(meta.section===undefined||meta.section.split('/').every(part=>part.trim()),'INVALID_CONTENT','Invalid section path.');
+  check(meta&&typeof meta==='object'&&!Array.isArray(meta),'INVALID_CONTENT',`Expected a JSON metadata object: ${filename}`);
+  const field=(name,valid,expected)=>check(valid,'INVALID_CONTENT',`Invalid metadata: ${filename} (${name}: expected ${expected})`);
+  const string=(value,max)=>typeof value==='string'&&value.length<=max;
+  const label=(value,max)=>string(value,max)&&value.trim();
+  field('id',id(meta.id),'a lowercase record ID');
+  field('type',id(meta.type),'a lowercase type ID');
+  field('title',label(meta.title,180),'a nonempty string up to 180 characters');
+  field('source',label(meta.source,240),'a nonempty string up to 240 characters');
+  field('date',string(meta.date,100),'a quoted date or period, or "" if unknown');
+  field('access',Array.isArray(meta.access)&&meta.access.length&&meta.access.every(s=>typeof s==='string'&&/^(public|(?:role|identity):[a-z0-9][a-z0-9_-]{0,71})$/.test(s)),'a nonempty array of public, role:<id> or identity:<id> strings');
+  field('aliases',meta.aliases===undefined||Array.isArray(meta.aliases)&&meta.aliases.every(s=>string(s,120)),'an array of strings up to 120 characters each');
+  field('status',meta.status===undefined||['published','stub'].includes(meta.status),'"published" or "stub"');
+  for(const k of ['site','section'])field(k,meta[k]===undefined||label(meta[k],240),'a nonempty string up to 240 characters');
+  field('section',meta.section===undefined||meta.section.split('/').every(part=>part.trim()),'nonempty slash-separated parts');
   const parsed={site:meta.site?.trim(),section:meta.section?.trim(),id:meta.id,type:meta.type,title:meta.title,source:meta.source,date:meta.date,access:meta.access,aliases:meta.aliases??[],status:meta.status??'published',body:match[2].trim(),filename:path.posix.basename(filename),version:digest(raw).slice(0,16)};
   if(parsed.status==='published')check(parsed.body,'INVALID_CONTENT',`Empty published document: ${filename}`);
   return parsed;
