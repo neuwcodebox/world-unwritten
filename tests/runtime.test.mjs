@@ -372,6 +372,21 @@ test('live job reports observed stages, and a stopped engine is not a slow or us
   assert.equal(final.phase,'stopped');assert.equal(final.result.error,'RUNNER_EXIT');
 });
 
+test('session lists keep the first compact title and do not mix explorer identities',async t=>{
+  const {w,sid}=await harness(t);
+  await w.access.addIdentity({identity:'archivist',label:'Archivist',roles:[]});
+  const other=await w.newSession('archivist');
+  await assert.rejects(w.titleSession(sid,'archivist','Wrong explorer'),{code:'NOT_FOUND'});
+  await w.titleSession(sid,'visitor','  첫 질문 \n'+ '🌊'.repeat(100));
+  await w.titleSession(sid,'visitor','A later question');
+  const [named]=await w.sessions('visitor');
+  assert.equal(named.id,sid);
+  assert.ok(named.title.startsWith('첫 질문 🌊')&&named.title.endsWith('…'));
+  assert.equal(Array.from(named.title).length,72);
+  const [unstarted]=await w.sessions('archivist');
+  assert.equal(unstarted.id,other);assert.equal(unstarted.title,undefined);
+});
+
 test('active chat lookups show the draft before completion without publishing history or private citations',{timeout:5000},async t=>{
   let start,advance,second,release;
   const first=new Promise(r=>start=r),more=new Promise(r=>advance=r),next=new Promise(r=>second=r),done=new Promise(r=>release=r);

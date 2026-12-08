@@ -2,7 +2,7 @@ const ko={
   'Skip to workspace':'작업 화면으로 건너뛰기','All worlds':'세계 목록','Language':'언어','Activity log':'활동 기록',
   'Table':'표','World settings':'세계 설정','Worlds':'세계','New world':'새 세계','The Beacon Ledger':'등대의 기록','Try an example world':'예제 세계 열기',
   'World workspace':'세계 작업 공간','Identity':'신원','Session':'세션','New session':'새 세션',
-  'Current session':'현재 세션','Session changes are paused while a request is running.':'요청을 처리하는 동안에는 세션을 바꿀 수 없어요.',
+  'Sessions':'세션','Untitled session':'제목 없는 세션','Loading sessions…':'세션 불러오는 중…','No sessions for this explorer.':'이 신원으로 시작한 세션이 없어요.',
   'Workspace views':'화면 선택','Chat':'대화','Records':'기록','Actions':'행동','Exploration':'탐색','Session entries':'세션 내용',
   'Approve action?':'이대로 진행할까요?','Decline':'거절','Approve':'승인','Check status':'상태 확인','Message':'메시지','Stop':'중지',
   'Back to previous page':'이전 페이지','Loading page…':'페이지 여는 중…','This page is unavailable.':'이 페이지를 볼 수 없어요.',

@@ -1,5 +1,5 @@
 import {el,text,clear} from './dom.js';
-import {t,localDate} from './i18n.js';
+import {t} from './i18n.js';
 import {partitionHistory,references} from './history.js';
 // Parse GitHub-style pipe rows without treating escaped pipes as separators.
 function cells(line){
@@ -270,17 +270,5 @@ export function mountViews({button,invoke,prime}){
     }
     return group.querySelector('.reply-content');
   }
-  function log(events){
-    const body=el('events');clear(body);
-    if(!events.length){body.append(text('p',t('No activity yet.'),'helper'));return;}
-    for(const row of [...events].reverse()){
-      const item=text('article','','log-entry');
-      const title=t({search:'Search',open:'Open record',interact:'Action'}[row.tool]??row.tool);
-      item.append(text('strong',title),text('time',localDate(row.at,{hour:'numeric',minute:'2-digit'})));
-      item.append(text('p',row.input?.query??row.result?.title??row.input?.action??''));
-      if(row.error)item.append(text('small',t('Not completed')));
-      body.append(item);
-    }
-  }
-  return {render,progress,log,read,recordError};
+  return {render,progress,read,recordError};
 }

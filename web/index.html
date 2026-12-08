@@ -15,7 +15,7 @@
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8m-8 3h5"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
 <symbol id="i-action" viewBox="0 0 24 24"><path d="M13 2 5 13h6l-1 9 9-12h-6z"/></symbol>
-<symbol id="i-log" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
 <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
 <symbol id="i-lang" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.5" ry="8.5"/><path d="M4 12h16"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 5v14"/></symbol>
@@ -33,7 +33,7 @@
   </div>
   <div class="top-right">
     <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-lang"/></svg><select id="language" aria-label="Language"><option value="en" lang="en">EN</option><option value="ko" lang="ko">한국어</option></select></label>
-    <button id="open-session" class="quiet" type="button" aria-haspopup="dialog" hidden>Session</button>
+    <button id="open-session" class="quiet" type="button" aria-haspopup="dialog" hidden>Sessions</button>
     <button id="settings" class="icon-button" type="button" aria-label="World settings" title="World settings" hidden><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </div>
 </header>
@@ -41,7 +41,7 @@
 <section id="welcome" class="library" aria-label="All worlds">
   <div class="library-head"><h1>Worlds</h1><button id="open-create" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New world</span></button></div>
   <p id="setup-error" class="error" role="alert"></p>
-  <div id="world-list" class="world-list"></div>
+  <div id="world-list" class="navigation-list"></div>
   <button id="sample" type="button" class="sample">
     <span class="sample-image" aria-hidden="true"><svg viewBox="0 0 140 64"><path d="M0 58 31 43 52 50 94 33 140 48M0 51 31 36 52 44 94 25 140 40M0 43 31 28 52 36 94 17 140 31M94 17V6M97 9l20 5M91 9l-18 5"/></svg></span>
     <span class="sample-copy"><strong>Try an example world</strong><small>The Beacon Ledger</small></span>
@@ -86,20 +86,15 @@
   <div id="record-content" class="dialog-content"></div>
 </dialog>
 <dialog id="session-dialog" aria-labelledby="session-title">
-  <div class="dialog-heading"><h2 id="session-title">Session</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <div class="dialog-content form-stack">
-    <label><span>Explore as</span><select id="identity"></select></label>
-    <label><span>Current session</span><select id="session"></select></label>
-    <p id="session-busy" class="helper" role="status" hidden>Session changes are paused while a request is running.</p>
-    <div class="session-actions">
-      <button id="open-log" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Activity log</span></button>
-      <button id="new-session" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New session</span></button>
-    </div>
+  <div class="dialog-heading"><h2 id="session-title">Sessions</h2><div class="dialog-actions">
+    <button id="new-session" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New session</span></button>
+    <button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div></div>
+  <div class="session-body">
+    <label class="session-filter"><span>Explore as</span><select id="identity"></select></label>
+    <p id="session-status" class="session-status helper" role="status"></p>
+    <div id="session-list" class="navigation-list"></div>
   </div>
-</dialog>
-<dialog id="log-dialog" aria-labelledby="log-title">
-  <div class="dialog-heading"><h2 id="log-title">Activity log</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-  <div id="events" class="dialog-content events"></div>
 </dialog>
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <div class="dialog-heading"><h2 id="settings-title">Settings</h2><button id="close-settings" class="icon-button" type="button" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>

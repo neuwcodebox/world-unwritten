@@ -3,7 +3,8 @@ import { mountSettings, settingsMessage } from './settings.js';
 import {t,lang,setLocale,localize,localDate,localError} from './i18n.js';
 import {mountViews,icon} from './views.js';
 const fragment=location.hash.slice(1);
-const worldListView=new URLSearchParams(location.search).get('view')==='worlds';
+const routeParams=new URLSearchParams(location.search);
+const worldListView=routeParams.get('view')==='worlds';
 const launchKey=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{44}$/i.test(fragment)?fragment:null;
 const state={owner:launchKey??sessionStorage.getItem('wu-owner'),world:null,identity:null,sid:null,mode:'chat',worlds:[],history:{chat:[],events:[],before:null},jobView:null,job:null,identityNames:[]};
 if(launchKey){sessionStorage.setItem('wu-owner',launchKey);history.replaceState(null,'',location.pathname+location.search);}
@@ -11,6 +12,7 @@ let remembered={}, saveSelection=Promise.resolve();
 function remember(){
   const value={world:state.world,identity:state.identity,sid:state.sid};
   remembered=value;
+  sessionStorage.setItem('wu-selection:'+value.world,JSON.stringify(value));
   saveSelection=saveSelection.catch(()=>{}).then(()=>api('/api/selection',value));
   return saveSelection;
 }
@@ -74,12 +76,22 @@ function errorEntry(error){
   const item=text('p',localError(error.error,error.message),'error-entry');
   feed.append(item);feed.scrollTop=feed.scrollHeight;
 }
+function workspaceUrl(world,identity,sid){
+  const route=new URLSearchParams({world});
+  if(identity)route.set('identity',identity);
+  if(sid)route.set('session',sid);
+  return '?'+route;
+}
+function savedWorld(world){
+  if(remembered.world===world)return remembered;
+  try{return JSON.parse(sessionStorage.getItem('wu-selection:'+world));}catch{return null;}
+}
+const sessionsFor=identity=>endpoint('/sessions?identity='+encodeURIComponent(identity));
 async function loadSessions(preferred){
-  const rows=await api(endpoint('/sessions?identity='+encodeURIComponent(state.identity)));clear(el('session'));
-  for(const row of rows){const item=option(row.id,localDate(row.created,{dateStyle:'medium',timeStyle:'short'}));item.dataset.created=row.created;el('session').append(item);}
-  if(!rows.length){state.sid=(await api(endpoint('/sessions'),{identity:state.identity})).sid;return loadSessions(state.sid);}
-  state.sid=rows.find(r=>r.id===preferred)?.id??rows[0].id;
-  el('session').value=state.sid;await remember();await readHistory();await restoreJob();
+  const rows=await api(sessionsFor(state.identity));
+  state.sid=rows.find(r=>r.id===preferred)?.id??rows[0]?.id??
+    (await api(endpoint('/sessions'),{identity:state.identity})).sid;
+  await remember();await readHistory();await restoreJob();
 }
 let loadingSession=false;
 async function mountSession(work){
@@ -92,7 +104,7 @@ async function mountSession(work){
   finally{
     loadingSession=false;el('feed').removeAttribute('aria-busy');
     if(!state.job)controls(false);
-    else{el('input').disabled=false;for(const b of tabButtons)b.disabled=false;}
+    else{el('open-session').disabled=false;el('input').disabled=false;for(const b of tabButtons)b.disabled=false;}
   }
 }
 async function selectWorld(worldId,saved){
@@ -102,14 +114,13 @@ async function selectWorld(worldId,saved){
   state.identityNames=identities;showWorld(world);
   settings.showAgents(world.agents);
   state.identity=identities.find(i=>i.id===saved?.identity)?.id??identities[0].id;
-  clear(el('identity'));for(const i of identities)el('identity').append(option(i.id,i.label));
-  el('identity').value=state.identity;
   await mountSession(async()=>{
     el('welcome').hidden=true;el('workspace').hidden=false;el('brand').hidden=true;
     for(const id of ['world-heading','settings','open-session'])el(id).hidden=false;
-    if(worldListView)history.replaceState(null,'',location.pathname);
     await loadSessions(saved?.sid);
-  });el('switch-world').focus({preventScroll:true});
+  });
+  if(state.sid)history.replaceState(null,'',workspaceUrl(state.world,state.identity,state.sid));
+  el('world-heading').setAttribute('tabindex','-1');el('world-heading').focus({preventScroll:true});
 }
 function showWorld(world){
   el('world-title').textContent=world.title;
@@ -121,13 +132,19 @@ function prime(mode,value){
 async function worlds(){
   state.worlds=await api('/api/worlds');showWorlds();
 }
+function navigationRow({href,title,meta,glyph,current}){
+  const row=text('a','','navigation-row');row.href=href;
+  const copy=text('span','','navigation-copy');copy.append(text('strong',title));
+  if(meta)copy.append(text('small',meta));
+  if(current)row.setAttribute('aria-current','page');
+  row.append(icon(glyph),copy,icon(current?'check':'arrow'));
+  return row;
+}
 function showWorlds(){
-  const list=el('world-list');clear(list);
-  for(const w of state.worlds){
-    const open=button('',()=>selectWorld(w.id,remembered.world===w.id?remembered:null));
-    open.className='world-row';open.append(icon('paper'),text('span',w.title),icon('arrow'));
-    list.append(open);
-  }
+  el('world-list').replaceChildren(...state.worlds.map(w=>{
+    const saved=savedWorld(w.id);
+    return navigationRow({href:workspaceUrl(w.id,saved?.identity,saved?.sid),title:w.title,glyph:'paper'});
+  }));
 }
 let creating=false;
 async function makeWorld(data){
@@ -135,7 +152,7 @@ async function makeWorld(data){
   creating=true;el('sample').disabled=true;
   const submit=el('create-world').querySelector('button[type="submit"]');submit.disabled=true;
   el('setup-error').textContent='';el('create-error').textContent='';
-  try{const w=await api('/api/worlds',data);if(el('create-dialog').open)el('create-dialog').close();el('create-world').reset();await selectWorld(w.id);}
+  try{const w=await api('/api/worlds',data);if(el('create-dialog').open)el('create-dialog').close();location.assign(workspaceUrl(w.id));}
   finally{creating=false;el('sample').disabled=false;submit.disabled=false;}
 }
 const waitingDelay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -172,8 +189,7 @@ function jobLink(scope,job){
   return '/api/worlds/'+scope.world+'/job?'+query;
 }
 function controls(busy){
-  for(const id of ['identity','session','new-session'])el(id).disabled=busy||loadingSession;
-  el('session-busy').hidden=!busy;
+  el('open-session').disabled=loadingSession;
   el('send').disabled=busy||loadingSession||!state.sid;
   el('input').disabled=loadingSession||!state.sid;
   for(const b of tabButtons)b.disabled=loadingSession||!state.sid;
@@ -265,20 +281,53 @@ async function invoke(tool,input){
 }
 el('create-world').onsubmit=pipe(e=>makeWorld(Object.fromEntries(new FormData(e.currentTarget))));
 el('sample').onclick=pipe(()=>makeWorld({title:'The Beacon Ledger',example:true}));
-el('open-session').onclick=()=>el('session-dialog').showModal();
-el('new-session').onclick=pipe(async()=>{
-  el('session-dialog').close();
-  await mountSession(async()=>loadSessions((await api(endpoint('/sessions'),{identity:state.identity})).sid));
-  el('input').focus();
-});
+let sessionRows=[],sessionListRead=0,creatingSession=false;
+function paintSessionList(identity){
+  el('session-list').replaceChildren(...sessionRows.map(row=>navigationRow({
+    href:workspaceUrl(state.world,identity,row.id),
+    title:row.title??t('Untitled session'),
+    meta:localDate(row.created,{dateStyle:'medium',timeStyle:'short'}),
+    glyph:'chat',current:row.id===state.sid,
+  })));
+}
+async function showSessions(){
+  const identity=el('identity').value, read=++sessionListRead;
+  const status=el('session-status'),newSession=el('new-session');
+  newSession.disabled=true;sessionRows=[];paintSessionList(identity);
+  status.textContent=t('Loading sessions…');
+  try{
+    const rows=await api(sessionsFor(identity));
+    if(read!==sessionListRead)return;
+    sessionRows=rows;paintSessionList(identity);
+    status.textContent=rows.length?'':t('No sessions for this explorer.');
+  }catch(error){
+    if(read===sessionListRead)status.textContent=error.message;
+  }finally{
+    if(read===sessionListRead)newSession.disabled=creatingSession;
+  }
+}
+el('open-session').onclick=()=>{
+  const select=el('identity');
+  select.replaceChildren(...state.identityNames.map(i=>option(i.id,i.label)));
+  select.value=state.identity;
+  el('session-dialog').showModal();
+  void showSessions();
+};
+el('identity').onchange=showSessions;
+el('new-session').onclick=async()=>{
+  if(creatingSession)return;
+  const select=el('identity'),identity=select.value,newSession=el('new-session');
+  creatingSession=true;select.disabled=newSession.disabled=true;
+  try{
+    const {sid}=await api(endpoint('/sessions'),{identity});
+    location.assign(workspaceUrl(state.world,identity,sid));
+  }catch(error){
+    el('session-status').textContent=error.message;
+    creatingSession=false;select.disabled=newSession.disabled=false;
+  }
+};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
 el('open-create').onclick=()=>{el('create-error').textContent='';el('create-dialog').showModal();};
-el('open-log').onclick=pipe(async()=>{
-  views.log(state.history.events);el('log-dialog').showModal();
-  if(state.job&&state.sid){const scope=scopeNow();const h=await api(endpoint('/history'),{sid:scope.sid,identity:scope.identity});if(sameScope(scope)&&el('log-dialog').open)views.log(h.events);}
-});
-el('identity').onchange=pipe(e=>mountSession(async()=>{state.identity=e.target.value;await loadSessions();}));
-el('session').onchange=pipe(e=>mountSession(async()=>{state.sid=e.target.value;await remember();await readHistory();await restoreJob();}));
 const tabButtons=[...document.querySelectorAll('[data-mode]')];
 for(const b of tabButtons)b.onclick=()=>setMode(b.dataset.mode);
 const modes={
@@ -304,8 +353,7 @@ localize();el('language').value=lang();
 el('language').onchange=pipe(async e=>{
   setLocale(e.target.value);localize();showWorlds();paintMode();
   if(state.jobView)showJob(state.jobView);
-  const session=el('session');
-  for(const option of session.options)if(option.dataset.created)option.textContent=localDate(option.dataset.created,{dateStyle:'medium',timeStyle:'short'});
+  if(el('session-dialog').open)void showSessions();
 });
 paintMode();
 el('composer').onsubmit=pipe(async()=>{const input=el('input');const raw=input.value,v=raw.trim(),mode=state.mode;if(!v||state.job)return;const sent=await invoke(mode,mode==='chat'?v:mode==='search'?{query:v}:{action:v});if(sent){if(state.mode===mode&&input.value===raw)input.value='';if(drafts[mode]===raw)drafts[mode]='';}});
@@ -320,16 +368,15 @@ for(const [name,allowed] of [['approve',true],['decline',false]])el(name).onclic
 const settings=mountSettings({
   api,endpoint,showWorld,pipe,button,
   selection:()=>({world:state.world,identity:state.identity,identityNames:state.identityNames}),
-  setIdentities(people){
-    state.identityNames=people;
-    clear(el('identity'));
-    for(const who of people)el('identity').append(option(who.id,who.label));
-    el('identity').value=state.identity;
+  setIdentities(people){state.identityNames=people;
   },
 });
 await pipe(async()=>{
   remembered=(await api('/api/selection'))??oldSelection();
   await worlds();
-  if(!worldListView&&state.worlds.some(w=>w.id===remembered.world))await selectWorld(remembered.world,remembered);
-  else if(worldListView)(el('world-list').querySelector('button')??el('open-create')).focus();
+  const world=routeParams.get('world')??remembered.world;
+  const saved=routeParams.has('identity')
+    ?{identity:routeParams.get('identity'),sid:routeParams.get('session')}:savedWorld(world);
+  if(!worldListView&&state.worlds.some(w=>w.id===world))await selectWorld(world,saved);
+  else if(worldListView)(el('world-list').querySelector('a')??el('open-create')).focus();
 })();

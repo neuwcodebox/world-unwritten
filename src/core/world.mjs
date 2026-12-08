@@ -167,6 +167,16 @@ export class World {
     const s=await readJson(this.file(`sessions/${sid}/session.json`),null);
     check(s?.identity===identityId,'NOT_FOUND','Session not found.',404);return s;
   }
+  async titleSession(sid,identityId,input){
+    const singleLine=typeof input==='string'?input.replace(/\s+/gu,' ').trim():'';
+    if(!singleLine)return;
+    const chars=Array.from(singleLine);
+    const title=chars.length<=72?singleLine:chars.slice(0,71).join('').trimEnd()+'…';
+    await this.metaQueue(async()=>{
+      const session=await this.session(sid,identityId);
+      if(!session.title)await writeJson(this.file(`sessions/${sid}/session.json`),{...session,title});
+    });
+  }
   async sessions(identityId){
     const rows=[];
     for(const x of await fs.readdir(this.file('sessions')).catch(e=>e.code==='ENOENT'?[]:Promise.reject(e))){
@@ -178,18 +188,20 @@ export class World {
   async events(sid,identityId,kind='events'){
     return (await this.eventPage(sid,identityId,kind)).rows;
   }
-  async #chatPage(sid,before){
+  async #chatPage(session,before){
+    const {id:sid,identity}=session;
     if(before===0)return {rows:[],before:null};
     const {id}=await this.meta();
     const chat=await this.lib.runner?.playerHistory?.(`player:${id}:${sid}`);
     if(!chat?.length)return historyPage(this.file(`sessions/${sid}/chat.jsonl`),100,before);
+    if(!session.title&&before===undefined)await this.titleSession(sid,identity,chat.find(row=>row.role==='user')?.text).catch(()=>{});
     const end=Math.min(before??chat.length,chat.length),start=Math.max(0,end-100);
     return {rows:chat.slice(start,end),before:start||null};
   }
   async eventPage(sid,identityId,kind,before){
-    const identity=await this.access.identity(identityId);await this.session(sid,identityId);
+    const identity=await this.access.identity(identityId),session=await this.session(sid,identityId);
     check(before===undefined||Number.isSafeInteger(before)&&before>=0,'BAD_REQUEST','Invalid history cursor.');
-    const page=kind==='chat'?await this.#chatPage(sid,before):await historyPage(this.file(`sessions/${sid}/events.jsonl`),100,before);
+    const page=kind==='chat'?await this.#chatPage(session,before):await historyPage(this.file(`sessions/${sid}/events.jsonl`),100,before);
     if(!page.rows.length)return page;
     const links=pageLinks(await this.load((await this.meta()).head),identity);
     const preview=doc=>doc.snippet==null?doc:{...doc,snippet:links(doc.snippet,{plain:true})};

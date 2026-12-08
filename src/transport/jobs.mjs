@@ -137,6 +137,7 @@ export function createJobManager({runner,onError}){
       try{
         await receipts.accept(job);
         job.controller.signal.throwIfAborted();
+        if(kind!=='open')await world.titleSession(sid,identity,request).catch(onError);
         job.result=kind==='chat'
           ?await playChat(world,job,{identity,input,announce})
           :await world.invoke(identity,sid,kind,input,{signal:job.controller.signal,announce});
